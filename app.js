@@ -466,7 +466,7 @@
     const w = cards[reviewState.i];
     v.innerHTML = '<div class="small muted">بطاقة ' + (reviewState.i + 1) + ' من ' + cards.length + ' · ' + w.level + '</div>' +
       '<div class="progress" style="margin:6px 0 16px"><i style="width:' + Math.round(100 * reviewState.i / cards.length) + '%"></i></div>' +
-      '<div class="card" style="text-align:center;padding:34px 18px;margin-top:7vh">' +
+      '<div class="card" style="text-align:center;padding:34px 18px;margin-top:5vh;min-height:44vh;display:flex;flex-direction:column;justify-content:center">' +
       '<div style="font-family:var(--serif);font-size:30px;direction:ltr;margin-bottom:6px">' + esc(w.fr) + '</div>' +
       '<div class="small muted">' + esc(w.pos || '') + '</div>' +
       '<div style="margin:12px 0">' + spk(w.a, w.fr) + '</div>' +

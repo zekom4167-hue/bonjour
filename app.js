@@ -5,7 +5,7 @@
   const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
   const LS = 'bonjour_state_v1';
 
-  const blank = () => ({ done: {}, xp: 0, streak: { d: '', n: 0 }, mistakes: [], saved: [], level: null, dark: false, last: null, test: null });
+  const blank = () => ({ done: {}, xp: 0, streak: { d: '', n: 0 }, mistakes: [], saved: [], level: null, dark: false, last: null, test: null, cards: {} });
   let S;
   try { S = Object.assign(blank(), JSON.parse(localStorage.getItem(LS) || '{}')); } catch (e) { S = blank(); }
   const save = () => { try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) {} };
@@ -70,7 +70,7 @@
     $('#topRight').innerHTML = '';
     const view = $('#view');
     view.innerHTML = '';
-    const pages = { home, level, lesson, dict, grammar, exams, pron, me, test };
+    const pages = { home, level, lesson, dict, grammar, exams, pron, me, test, review };
     try{ (pages[page] || home)(arg, view); }catch(err){ console.error(err); view.innerHTML='<div class="card"><h3>حصلت مشكلة في الصفحة</h3><p class="small muted">جرّب ترجع للرئيسية.</p><a class="btn" href="#/home">الرئيسية</a></div>'; }
     window.scrollTo(0, 0);
   }
@@ -98,6 +98,12 @@
       <div class="row between"><span class="pill gold">التالي في طريقك</span><span class="small muted">${next.level.id} · درس ${next.n}</span></div>
       <h3 style="margin:8px 0 2px">${esc(next.title_ar)}</h3>
       <div class="muted small">${fr(next.title_fr)}</div>
+    </a>
+
+    <a class="card tap" href="#/review" style="display:block;text-decoration:none;color:inherit">
+      <div class="row between"><span class="pill gold">مراجعة النهاردة</span><span class="small muted">${(() => { const d = dueList(); return d.due.length + Math.min(d.fresh.length, 10); })()} بطاقة</span></div>
+      <div style="margin-top:6px;font-weight:600">بطاقات الكلمات اللي اتعلمتها</div>
+      <div class="small muted">اللي مش عارفها بترجع تاني بعد شوية</div>
     </a>
 
     <div class="grid2" style="margin-bottom:14px">
@@ -419,6 +425,71 @@
     $$('.opt', v).forEach(b => b.onclick = () => {
       testState.answers[testState.i] = +b.dataset.k === q.answer;
       testState.i++; test(null, v);
+    });
+  }
+
+  /* ---------- review (flashcards) ---------- */
+  const DAY = 864e5, STEPS = [0, 1, 3, 7, 16, 35];
+  const allWords = () => allLessons().flatMap(l => (l.vocab || []).map(w => Object.assign({}, w, { lesson: l.id, level: l.levelId, lessonTitle: l.title_ar })));
+  const ckey = (w) => w.lesson + '|' + w.fr;
+  function dueList() {
+    const now = Date.now(), words = allWords();
+    const due = [], fresh = [];
+    words.forEach(w => {
+      const c = S.cards[ckey(w)];
+      if (!c) fresh.push(w); else if (c.due <= now) due.push(w);
+    });
+    return { due: due, fresh: fresh, total: words.length, learned: words.length - fresh.length };
+  }
+  let reviewState = null;
+  function review(arg, v) {
+    if (!reviewState) {
+      const d = dueList();
+      reviewState = { i: 0, shown: false, cards: d.due.concat(d.fresh.slice(0, 10)), results: [] };
+    }
+    const cards = reviewState.cards;
+    if (!cards.length) {
+      v.innerHTML = '<h1>مراجعة</h1><div class="card"><p>مفيش بطاقات مستحقة دلوقتي. خلّص درس جديد وهتلاقي كلمات تتراجع.</p>' +
+        '<a class="btn" href="#/home">رجوع للدروس</a></div>';
+      return;
+    }
+    if (reviewState.i >= cards.length) {
+      const ok = reviewState.results.filter(function (r) { return r; }).length;
+      v.innerHTML = '<div class="card" style="text-align:center">' +
+        '<div class="score-ring" style="--p:' + Math.round(100 * ok / cards.length) + '%"><span>' + ok + '/' + cards.length + '</span></div>' +
+        '<h2>خلصت المراجعة</h2><p class="small muted">اللي مش عارفها هيرجعلك تاني بعد شوية، واللي عرفتها هتبعد.</p>' +
+        '<div class="row" style="gap:8px"><a class="btn ghost" href="#/home">الرئيسية</a>' +
+        '<button class="btn rouge" id="againRev">مراجعة تانية</button></div></div>';
+      document.getElementById('againRev').onclick = function () { reviewState = null; review(null, v); };
+      return;
+    }
+    const w = cards[reviewState.i];
+    v.innerHTML = '<div class="small muted">بطاقة ' + (reviewState.i + 1) + ' من ' + cards.length + ' · ' + w.level + '</div>' +
+      '<div class="progress" style="margin:6px 0 16px"><i style="width:' + Math.round(100 * reviewState.i / cards.length) + '%"></i></div>' +
+      '<div class="card" style="text-align:center;padding:34px 18px;margin-top:7vh">' +
+      '<div style="font-family:var(--serif);font-size:30px;direction:ltr;margin-bottom:6px">' + esc(w.fr) + '</div>' +
+      '<div class="small muted">' + esc(w.pos || '') + '</div>' +
+      '<div style="margin:12px 0">' + spk(w.a, w.fr) + '</div>' +
+      (reviewState.shown
+        ? '<div style="font-size:19px;margin-top:10px">' + esc(w.ar) + '</div>' +
+          (w.ex_fr ? '<div class="small muted" style="margin-top:8px">' + fr(w.ex_fr) + '<br>' + esc(w.ex_ar || '') + '</div>' : '')
+        : '<button class="btn rouge" id="show">اظهر المعنى</button>') +
+      '</div>' +
+      (reviewState.shown ? '<div class="row" style="gap:8px">' +
+        '<button class="btn ghost" data-grade="0">مش عارف</button>' +
+        '<button class="btn" data-grade="1">عرفتها</button></div>' : '');
+    const sh = document.getElementById('show');
+    if (sh) sh.onclick = function () { reviewState.shown = true; review(null, v); };
+    Array.prototype.forEach.call(document.querySelectorAll('[data-grade]'), function (b) {
+      b.onclick = function () {
+        const good = b.dataset.grade === '1';
+        const k = ckey(w), prev = S.cards[k] || { b: 0 };
+        const box = good ? Math.min(prev.b + 1, STEPS.length - 1) : 0;
+        S.cards[k] = { b: box, due: Date.now() + (good ? STEPS[box] * DAY : 10 * 60000) };
+        S.xp = (S.xp || 0) + (good ? 2 : 0);
+        reviewState.results.push(good); reviewState.i++; reviewState.shown = false;
+        save(); review(null, v);
+      };
     });
   }
 

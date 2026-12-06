@@ -30,20 +30,26 @@
 
   /* audio */
   const player = $('#player');
+  let slowNext = false;
   function play(audioId, text) {
+    const slow = slowNext; slowNext = false;
     if (audioId) {
       player.src = 'audio/' + audioId + '.mp3';
-      player.play().catch(() => tts(text));
-    } else tts(text);
+      try { player.playbackRate = slow ? 0.6 : 1; } catch (e) {}
+      player.play().catch(() => tts(text, slow));
+      player.onplay = () => { try { player.playbackRate = slow ? 0.6 : 1; } catch (e) {} };
+    } else tts(text, slow);
   }
-  function tts(text) {
+  function tts(text, slow) {
     try {
       const u = new SpeechSynthesisUtterance(text);
-      u.lang = 'fr-FR'; u.rate = .92;
+      u.lang = 'fr-FR'; u.rate = slow ? .55 : .92;
       speechSynthesis.cancel(); speechSynthesis.speak(u);
     } catch (e) { toast('الصوت مش متاح'); }
   }
   const spk = (audioId, text) => `<button class="spk" data-audio="${esc(audioId || '')}" data-text="${esc(text || '')}" aria-label="اسمع">▶</button>`;
+  const spkSlow = (audioId, text) => `<button class="spk" data-slow="1" data-audio="${esc(audioId || '')}" data-text="${esc(text || '')}" aria-label="ببطء" style="font-size:9px;letter-spacing:0">بطيء</button>`;
+  const saveBtn = (lessonId, fr) => `<button class="pill" data-save="${esc(lessonId + '|' + fr)}" style="font-size:11px">${S.cards && S.cards[lessonId + '|' + fr] ? '✓ محفوظة' : '+ احفظ'}</button>`;
 
   /* progress helpers */
   const levelProgress = (lvl) => {
@@ -339,24 +345,32 @@
   }
 
   /* ---------- dictionary ---------- */
+  let dictLevel = '';
   function dict(arg, v) {
     const all = allLessons().flatMap(l => (l.vocab || []).map(w => Object.assign({ level: l.levelId, lesson: l.id, lessonTitle: l.title_ar }, w)));
     const q = (arg || '').replace(/_/g, ' ');
+    const pool = () => dictLevel ? all.filter(w => w.level === dictLevel) : all;
     const run = (term) => {
       const t = norm(term);
-      const rows = !t ? all.slice(0, 30) : all.filter(w => norm(w.fr).includes(t) || norm(w.ar).includes(t) || norm(w.ex_fr || '').includes(t));
+      const base = pool();
+      const rows = !t ? base.slice(0, 30) : base.filter(w => norm(w.fr).includes(t) || norm(w.ar).includes(t) || norm(w.ex_fr || '').includes(t));
       return rows.slice(0, 60);
     };
     const rows = run(q);
+    const chips = ['', 'A1', 'A2', 'B1', 'B2', 'C1', 'C2'].map(function (lv) {
+      return '<button class="pill" data-lv="' + lv + '" style="' + (dictLevel === lv ? 'background:var(--ink);color:#fff;border-color:var(--ink)' : '') + '">' + (lv || 'الكل') + '</button>';
+    }).join('');
     v.innerHTML = `
       <h1>القاموس</h1>
       <div class="small muted">${all.length} كلمة وعبارة من كل الدروس</div>
-      <input class="txt" id="q" placeholder="دوّر بالعربي أو بالفرنساوي…" value="${esc(q)}" style="margin:10px 0 12px">
+      <input class="txt" id="q" placeholder="دوّر بالعربي أو بالفرنساوي…" value="${esc(q)}" style="margin:10px 0 8px">
+      <div class="row" id="lvchips" style="gap:6px;flex-wrap:wrap;margin-bottom:12px">${chips}</div>
       <div id="res">${rows.map(w => `<div class="vocab"><div class="grow">
         <div class="w">${esc(w.fr)} <span class="pos">${esc(w.pos || '')}</span></div>
         <div class="ar">${esc(w.ar)}</div>
         <div class="small muted"><a href="#/lesson/${w.lesson}" style="color:inherit">${w.level} · ${esc(w.lessonTitle)}</a></div>
-      </div>${spk(w.a, w.fr)}</div>`).join('') || '<p class="muted">مفيش نتايج.</p>'}</div>`;
+        <div style="margin-top:4px">${saveBtn(w.lesson, w.fr)}</div>
+      </div><div style="display:flex;flex-direction:column;gap:6px">${spk(w.a, w.fr)}${spkSlow(w.a, w.fr)}</div></div>`).join('') || '<p class="muted">مفيش نتايج.</p>'}</div>`;
     const inp = $('#q');
     inp.oninput = () => {
       const r = run(inp.value);
@@ -364,8 +378,12 @@
         <div class="w">${esc(w.fr)} <span class="pos">${esc(w.pos || '')}</span></div>
         <div class="ar">${esc(w.ar)}</div>
         <div class="small muted"><a href="#/lesson/${w.lesson}" style="color:inherit">${w.level} · ${esc(w.lessonTitle)}</a></div>
-      </div>${spk(w.a, w.fr)}</div>`).join('') || '<p class="muted">مفيش نتايج.</p>';
+        <div style="margin-top:4px">${saveBtn(w.lesson, w.fr)}</div>
+      </div><div style="display:flex;flex-direction:column;gap:6px">${spk(w.a, w.fr)}${spkSlow(w.a, w.fr)}</div></div>`).join('') || '<p class="muted">مفيش نتايج.</p>';
     };
+    Array.prototype.forEach.call(document.querySelectorAll('[data-lv]'), (b) => {
+      b.onclick = () => { dictLevel = b.dataset.lv; dict(q.replace(/ /g, '_'), v); };
+    });
   }
 
   /* ---------- grammar index ---------- */
@@ -761,7 +779,15 @@
   /* ---------- global click for audio ---------- */
   document.addEventListener('click', (e) => {
     const b = e.target.closest('[data-audio]');
-    if (b) { e.preventDefault(); play(b.dataset.audio, b.dataset.text); }
+    if (b) { e.preventDefault(); if (b.dataset.slow) slowNext = true; play(b.dataset.audio, b.dataset.text); }
+    const sv = e.target.closest('[data-save]');
+    if (sv) {
+      e.preventDefault();
+      const k = sv.dataset.save;
+      if (!S.cards[k]) { S.cards[k] = { b: 0, due: Date.now() }; save(); toast('اتضافت لبطاقات المراجعة'); }
+      else toast('الكلمة دي في بطاقاتك خلاص');
+      sv.textContent = '✓ محفوظة';
+    }
     const back = e.target.closest('#backBtn');
     if (back) { history.length > 1 ? history.back() : (location.hash = '#/home'); }
   });

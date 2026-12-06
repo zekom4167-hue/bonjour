@@ -1,0 +1,469 @@
+/* بونجور — Bonjour. Single-page French course app (Arabic UI). */
+(function () {
+  const D = window.DATA;
+  const $ = (s, r) => (r || document).querySelector(s);
+  const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
+  const LS = 'bonjour_state_v1';
+
+  const blank = () => ({ done: {}, xp: 0, streak: { d: '', n: 0 }, mistakes: [], saved: [], level: null, dark: false, last: null, test: null });
+  let S;
+  try { S = Object.assign(blank(), JSON.parse(localStorage.getItem(LS) || '{}')); } catch (e) { S = blank(); }
+  const save = () => { try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) {} };
+
+  /* ---------- helpers ---------- */
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const fr = (s) => `<span class="fr">${esc(s)}</span>`;
+  const todayStr = () => new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD local
+  function toast(msg) {
+    const t = $('#toast'); t.textContent = msg; t.classList.remove('hidden');
+    clearTimeout(t._h); t._h = setTimeout(() => t.classList.add('hidden'), 2200);
+  }
+  function norm(s) {
+    return String(s || '').toLowerCase()
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/[’']/g, "'").replace(/[.,!?;:«»"“”]/g, '')
+      .replace(/\s+/g, ' ').trim();
+  }
+  const allLessons = () => D.levels.flatMap(l => l.lessons.map(x => Object.assign({ levelId: l.id, level: l }, x)));
+  const lessonById = (id) => allLessons().find(l => l.id === id);
+  const levelById = (id) => D.levels.find(l => l.id === id);
+
+  /* audio */
+  const player = $('#player');
+  function play(audioId, text) {
+    if (audioId) {
+      player.src = 'audio/' + audioId + '.mp3';
+      player.play().catch(() => tts(text));
+    } else tts(text);
+  }
+  function tts(text) {
+    try {
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = 'fr-FR'; u.rate = .92;
+      speechSynthesis.cancel(); speechSynthesis.speak(u);
+    } catch (e) { toast('الصوت مش متاح'); }
+  }
+  const spk = (audioId, text) => `<button class="spk" data-audio="${esc(audioId || '')}" data-text="${esc(text || '')}" aria-label="اسمع">▶</button>`;
+
+  /* progress helpers */
+  const levelProgress = (lvl) => {
+    const done = lvl.lessons.filter(l => S.done[l.id]).length;
+    return { done, total: lvl.lessons.length, pct: Math.round(100 * done / Math.max(1, lvl.lessons.length)) };
+  };
+  const totalDone = () => allLessons().filter(l => S.done[l.id]).length;
+  function bumpStreak() {
+    const t = todayStr();
+    if (S.streak.d === t) return;
+    const y = new Date(Date.now() - 864e5).toLocaleDateString('en-CA');
+    S.streak = { d: t, n: S.streak.d === y ? S.streak.n + 1 : 1 };
+  }
+
+  /* ---------- router ---------- */
+  function route() {
+    const h = (location.hash || '#/home').replace(/^#\/?/, '');
+    const _p = h.split('/');
+    const page = _p[0];
+    const arg = _p.slice(1).join('/');
+    const nav = { home: 'home', dict: 'dict', grammar: 'grammar', exams: 'exams', me: 'me' }[page];
+    $$('#tabbar a').forEach(a => a.classList.toggle('on', a.dataset.tab === (nav || '')));
+    $('#backBtn').classList.toggle('hidden', !!nav || page === '');
+    $('#topRight').innerHTML = '';
+    const view = $('#view');
+    view.innerHTML = '';
+    const pages = { home, level, lesson, dict, grammar, exams, pron, me, test };
+    try{ (pages[page] || home)(arg, view); }catch(err){ console.error(err); view.innerHTML='<div class="card"><h3>حصلت مشكلة في الصفحة</h3><p class="small muted">جرّب ترجع للرئيسية.</p><a class="btn" href="#/home">الرئيسية</a></div>'; }
+    window.scrollTo(0, 0);
+  }
+  window.addEventListener('hashchange', route);
+
+  /* ---------- views ---------- */
+  function home(arg, v) {
+    const done = totalDone(), total = allLessons().length;
+    const next = allLessons().find(l => !S.done[l.id]) || allLessons()[0];
+    const wotd = wordOfDay();
+    v.innerHTML = `
+    <div class="hero">
+      <div class="kicker">Cours de français · A1 → C2</div>
+      <span class="fr-big">On commence ?</span>
+      <h1>الفرنساوي من الصفر للاحتراف</h1>
+      <p>${D.levels.length} مستويات · ${total} درس · صوت لكل كلمة وجملة</p>
+      <div class="row" style="margin-top:14px;gap:8px">
+        <div class="pill" style="background:rgba(255,255,255,.10);border-color:rgba(255,255,255,.18);color:#fff">${done} من ${total} درس</div>
+        <div class="pill" style="background:rgba(255,255,255,.10);border-color:rgba(255,255,255,.18);color:#fff">${S.streak.n || 0} يوم متواصل</div>
+      </div>
+    </div>
+
+    <a class="card tap" href="#/lesson/${next.id}" style="display:block;text-decoration:none;color:inherit">
+      <div class="row between"><span class="pill gold">التالي في طريقك</span><span class="small muted">${next.level.id} · درس ${next.n}</span></div>
+      <h3 style="margin:8px 0 2px">${esc(next.title_ar)}</h3>
+      <div class="muted small">${fr(next.title_fr)}</div>
+    </a>
+
+    <div class="grid2" style="margin-bottom:14px">
+      <a class="card tap" href="#/test" style="text-decoration:none;color:inherit;text-align:center">
+        <div style="font-size:22px">◎</div><b style="font-size:13.5px">اختبار تحديد المستوى</b>
+        <div class="small muted">${S.test ? 'نتيجتك: ' + S.test : '٢٤ سؤال · ٦ دقايق'}</div>
+      </a>
+      <a class="card tap" href="#/pron" style="text-decoration:none;color:inherit;text-align:center">
+        <div style="font-size:22px">◍</div><b style="font-size:13.5px">معمل النطق</b>
+        <div class="small muted">أصوات الفرنساوي</div>
+      </a>
+    </div>
+
+    <div class="row between" style="margin:2px 0 8px"><h2>المستويات</h2><a class="small muted" href="#/exams" style="text-decoration:none">الامتحانات ↗</a></div>
+    <div class="levels">
+      ${D.levels.map(l => {
+        const p = levelProgress(l);
+        return `<a class="lvl" href="#/level/${l.id}">
+          <div class="badge" style="background:${l.color}">${l.id}</div>
+          <div class="grow">
+            <div class="row between"><span class="t">${esc(l.name_ar)}</span><span class="small muted">${p.done}/${p.total}</span></div>
+            <div class="d">${esc(l.desc)}</div>
+            <div class="progress"><i style="width:${p.pct}%"></i></div>
+          </div>
+        </a>`;
+      }).join('')}
+    </div>
+
+    <div class="card" style="margin-top:14px">
+      <div class="row between"><span class="pill">كلمة اليوم</span>${spk(wotd.a, wotd.fr)}</div>
+      <div style="margin-top:8px"><span class="fr" style="font-size:20px">${esc(wotd.fr)}</span>
+      <span class="pos" style="color:var(--rouge);font-size:11px"> ${esc(wotd.pos || '')}</span></div>
+      <div>${esc(wotd.ar)}</div>
+      ${wotd.ex_fr ? `<div class="small muted" style="margin-top:4px">${fr(wotd.ex_fr)} — ${esc(wotd.ex_ar || '')}</div>` : ''}
+    </div>`;
+  }
+
+  function wordOfDay() {
+    const all = allLessons().flatMap(l => (l.vocab || []).map(w => Object.assign({ lesson: l.id, level: l.levelId }, w)));
+    const d = new Date(); const n = Math.floor((d - new Date(d.getFullYear(), 0, 0)) / 864e5);
+    return all[n % all.length] || { fr: 'bonjour', ar: 'أهلاً' };
+  }
+
+  function level(arg, v) {
+    const l = levelById(arg); if (!l) return home(null, v);
+    const p = levelProgress(l);
+    v.innerHTML = `
+      <div class="card" style="background:${l.color};color:#fff;border:0">
+        <div class="row between"><span class="pill" style="background:rgba(255,255,255,.14);border-color:rgba(255,255,255,.22);color:#fff">${l.id} · ${esc(l.cefr)}</span>
+        <span class="small" style="color:rgba(255,255,255,.85)">${p.done}/${p.total}</span></div>
+        <h1 style="color:#fff;margin:8px 0 2px">${esc(l.name_ar)}</h1>
+        <div style="color:rgba(255,255,255,.85);font-size:13px">${esc(l.desc)}</div>
+        <div class="progress" style="background:rgba(255,255,255,.22);margin-top:12px"><i style="width:${p.pct}%;background:#fff"></i></div>
+      </div>
+      <div class="card plain">
+        <div class="small muted" style="margin-bottom:6px">${esc(l.goal || '')}</div>
+        ${l.lessons.map(x => {
+          const done = S.done[x.id];
+          return `<a class="lesson-row" href="#/lesson/${x.id}">
+            <div class="num ${done ? 'done' : ''}">${done ? '✓' : x.n}</div>
+            <div class="grow"><div style="font-weight:600;font-size:14px">${esc(x.title_ar)}</div>
+              <div class="small muted">${fr(x.title_fr)} · ${(x.vocab || []).length} كلمة</div></div>
+            <div class="small muted">${done ? Math.round(done * 100) + '%' : '›'}</div>
+          </a>`;
+        }).join('')}
+      </div>`;
+  }
+
+  /* ---------- lesson ---------- */
+  let lessonState = { tab: 'vocab', ex: 0, answers: {} };
+  function lesson(arg, v) {
+    const parts = String(arg || '').split('/');
+    const L = lessonById(parts[0]); if (!L) return home(null, v);
+    lessonState = { tab: parts[1] || 'vocab', ex: 0, answers: {} };
+    renderLesson(L, v);
+  }
+  function renderLesson(L, v) {
+    const tabs = [['vocab', 'مفردات'], ['grammar', 'قاعدة'], ['dialogue', 'حوار'], ['ex', 'تمارين'], ['tips', 'ملاحظات']];
+    v.innerHTML = `
+      <div class="small muted">${L.level.id} · درس ${L.n}</div>
+      <h1 style="margin:2px 0 2px">${esc(L.title_ar)}</h1>
+      <div class="muted">${fr(L.title_fr)}</div>
+      <div class="chip-row">${(L.goals || []).map(g => `<span class="chip">${esc(g)}</span>`).join('')}</div>
+      <div class="tabs">${tabs.map(([k, t]) => `<button data-tab="${k}" class="${lessonState.tab === k ? 'on' : ''}">${t}</button>`).join('')}</div>
+      <div id="lessonBody"></div>`;
+    $$('.tabs button', v).forEach(b => b.onclick = () => {
+      lessonState.tab = b.dataset.tab;
+      $$('.tabs button', v).forEach(x => x.classList.toggle('on', x === b));
+      body(L);
+    });
+    body(L);
+  }
+  function body(L) {
+    const el = $('#lessonBody'); const t = lessonState.tab;
+    if (t === 'vocab') {
+      el.innerHTML = `<div class="card">${(L.vocab || []).map(w => `
+        <div class="vocab">
+          <div class="grow">
+            <div class="w">${esc(w.fr)} <span class="pos">${esc(w.pos || '')}</span></div>
+            <div class="ar">${esc(w.ar)}</div>
+            ${w.ex_fr ? `<div class="vex">${fr(w.ex_fr)}<br>${esc(w.ex_ar || '')}</div>` : ''}
+          </div>
+          ${spk(w.a, w.fr)}
+        </div>`).join('')}</div>
+        <button class="btn rouge" id="toEx">يلا نتمرن ←</button>`;
+      $('#toEx').onclick = () => { lessonState.tab = 'ex'; renderLesson(L, $('#view')); lessonState.tab = 'ex'; };
+    } else if (t === 'grammar') {
+      const g = L.grammar || {};
+      el.innerHTML = `<div class="card">
+        <h2>${esc(g.title || '')}</h2>
+        ${(g.body || []).map(p => `<p>${p}</p>`).join('')}
+        ${g.table ? `<table class="g"><thead><tr>${g.table.head.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead>
+          <tbody>${g.table.rows.map(r => `<tr>${r.map((c, i) => `<td class="${i ? 'ltr' : ''}">${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>` : ''}
+        ${(g.examples || []).map(e => `<div class="row" style="align-items:flex-start;margin-top:6px">
+            <div class="grow"><span class="fr" style="font-size:15px">${esc(e.fr)}</span><div class="small muted">${esc(e.ar)}</div></div>
+            ${spk(e.a, e.fr)}</div>`).join('')}
+      </div>`;
+    } else if (t === 'dialogue') {
+      const d = L.dialogue || { lines: [] };
+      el.innerHTML = `<div class="card"><h3>${esc(d.title || 'حوار')}</h3><div class="dlg">
+        ${d.lines.map(l => `<div class="line"><div class="who">${esc(l.sp || '')}</div>
+          <div class="bub"><span class="fr">${esc(l.fr)}</span><div class="tr">${esc(l.ar)}</div></div>
+          ${spk(l.a, l.fr)}</div>`).join('')}
+      </div></div>
+      <button class="btn ghost" id="playAll">▶ اسمع الحوار كله</button>`;
+      $('#playAll').onclick = () => {
+        let i = 0; const lines = d.lines;
+        const next = () => { if (i >= lines.length) return; play(lines[i].a, lines[i].fr); i++; setTimeout(next, 2600); };
+        next();
+      };
+    } else if (t === 'ex') {
+      renderExercises(L, el);
+    } else {
+      el.innerHTML = `<div class="card">${(L.tips || []).map(x => `<p>• ${esc(x)}</p>`).join('') || '<p class="muted">مفيش ملاحظات إضافية.</p>'}</div>
+        ${S.done[L.id] ? `<div class="feedback ok">خلصت الدرس ده بنتيجة ${Math.round(S.done[L.id] * 100)}%</div>` : ''}`;
+    }
+  }
+
+  function renderExercises(L, el) {
+    const exs = L.exercises || [];
+    if (!exs.length) { el.innerHTML = '<div class="card muted">مفيش تمارين في الدرس ده.</div>'; return; }
+    if (lessonState.ex >= exs.length) return renderScore(L, el);
+    const i = lessonState.ex, ex = exs[i], ans = lessonState.answers[i];
+    let html = `<div class="small muted" style="margin-bottom:6px">تمرين ${i + 1} من ${exs.length}</div>`;
+    if (ex.type === 'mcq' || ex.type === 'listen') {
+      html += `<div class="ex"><div class="q" ${/[A-Za-z]/.test(ex.q||'')?'dir="auto"':''}>${ex.type === 'listen' ? 'اسمع واختار المعنى الصح' : esc(ex.q)}</div>
+        ${ex.type === 'listen' ? `<div style="margin-bottom:10px">${spk(ex.a, ex.audio_text || '')}</div>` : ''}
+        ${ex.options.map((o, k) => `<button class="opt ${ans && ans.pick === k ? 'sel' : ''} ${ans && ans.checked ? (k === ex.answer ? 'ok' : (ans.pick === k ? 'bad' : '')) : ''}" data-k="${k}" ${/[A-Za-z]/.test(o)?'dir="auto"':''}>${esc(o)}</button>`).join('')}
+        ${ans && ans.checked ? `<div class="feedback ${ans.pick === ex.answer ? 'ok' : 'bad'}">${ans.pick === ex.answer ? 'صح ✓' : 'الصح: ' + esc(ex.options[ex.answer])}${ex.why ? '<br><span class="small">' + esc(ex.why) + '</span>' : ''}</div>
+          <button class="btn" id="nextEx" style="margin-top:10px">${i + 1 === exs.length ? 'النتيجة' : 'التالي ←'}</button>` : ''}
+      </div>`;
+    } else {
+      const isTr = ex.type === 'translate';
+      html += `<div class="ex"><div class="q">${esc(ex.q)}</div>
+        ${ex.hint ? `<div class="small muted" style="margin-bottom:8px">${esc(ex.hint)}</div>` : ''}
+        ${isTr ? `<textarea class="txt ltr" id="ansBox" rows="2" placeholder="Écris en français…">${ans ? esc(ans.text || '') : ''}</textarea>`
+               : `<input class="txt ltr" id="ansBox" value="${ans ? esc(ans.text || '') : ''}" placeholder="…">`}
+        ${ans && ans.checked ? `<div class="feedback ${ans.ok ? 'ok' : 'bad'}">${ans.ok ? 'صح ✓' : 'الصح: ' + esc(ex.answer)}${ex.why ? '<br><span class="small">' + esc(ex.why) + '</span>' : ''}</div>
+          <button class="btn" id="nextEx" style="margin-top:10px">${i + 1 === exs.length ? 'النتيجة' : 'التالي ←'}</button>`
+        : `<button class="btn rouge" id="checkEx" style="margin-top:10px">تحقق</button>`}
+      </div>`;
+    }
+    el.innerHTML = html;
+    $$('.opt', el).forEach(b => b.onclick = () => {
+      if (ans && ans.checked) return;
+      const k = +b.dataset.k;
+      lessonState.answers[i] = { pick: k, checked: false };
+      $$('.opt', el).forEach(x => x.classList.toggle('sel', x === b));
+      check(L, i, el);
+    });
+    const chk = $('#checkEx', el);
+    if (chk) chk.onclick = () => {
+      const txt = ($('#ansBox', el).value || '').trim();
+      if (!txt) return toast('اكتب الإجابة الأول');
+      lessonState.answers[i] = { text: txt, checked: false };
+      check(L, i, el);
+    };
+    const nx = $('#nextEx', el);
+    if (nx) nx.onclick = () => { lessonState.ex++; renderExercises(L, el); };
+    if (ex.type === 'listen' && !ans) setTimeout(() => play(ex.a, ex.audio_text), 350);
+  }
+
+  function check(L, i, el) {
+    const ex = (L.exercises || [])[i], a = lessonState.answers[i];
+    if (!a) return;
+    if (ex.type === 'mcq' || ex.type === 'listen') {
+      a.ok = a.pick === ex.answer;
+    } else {
+      const good = [ex.answer].concat(ex.alt || []).map(norm);
+      a.ok = good.includes(norm(a.text));
+    }
+    a.checked = true;
+    if (!a.ok) {
+      S.mistakes.unshift({ l: L.id, q: ex.q || (ex.options ? ex.options[ex.answer] : ''), correct: ex.answer != null && typeof ex.answer === 'number' ? ex.options[ex.answer] : ex.answer, mine: a.text || (ex.options || [])[a.pick], ts: Date.now() });
+      S.mistakes = S.mistakes.slice(0, 120);
+    }
+    save();
+    renderExercises(L, el);
+  }
+
+  function renderScore(L, el) {
+    const exs = L.exercises || [];
+    const ok = exs.filter((e, i) => (lessonState.answers[i] || {}).ok).length;
+    const pct = Math.round(100 * ok / exs.length);
+    const prev = S.done[L.id] || 0;
+    S.done[L.id] = Math.max(prev, pct / 100);
+    S.xp += ok * 5; bumpStreak(); S.last = L.id; save();
+    const nextL = allLessons().find(x => x.id !== L.id && !S.done[x.id]);
+    el.innerHTML = `<div class="card" style="text-align:center">
+      <div class="score-ring" style="--p:${pct}%"><span>${pct}%</span></div>
+      <h2>${pct >= 80 ? 'ممتاز!' : pct >= 50 ? 'كويس، كمّل' : 'محتاج تعيد الدرس'}</h2>
+      <div class="muted small">${ok} صح من ${exs.length} · +${ok * 5} نقطة</div>
+      <div class="row" style="gap:8px;margin-top:14px">
+        <button class="btn ghost" id="again">أعد التمارين</button>
+        <a class="btn rouge" href="${nextL ? '#/lesson/' + nextL.id : '#/home'}">${nextL ? 'الدرس اللي بعده ←' : 'الرئيسية'}</a>
+      </div>
+    </div>`;
+    $('#again').onclick = () => { lessonState = { tab: 'ex', ex: 0, answers: {} }; renderExercises(L, $('#lessonBody')); };
+  }
+
+  /* ---------- dictionary ---------- */
+  function dict(arg, v) {
+    const all = allLessons().flatMap(l => (l.vocab || []).map(w => Object.assign({ level: l.levelId, lesson: l.id, lessonTitle: l.title_ar }, w)));
+    const q = (arg || '').replace(/_/g, ' ');
+    const run = (term) => {
+      const t = norm(term);
+      const rows = !t ? all.slice(0, 30) : all.filter(w => norm(w.fr).includes(t) || norm(w.ar).includes(t) || norm(w.ex_fr || '').includes(t));
+      return rows.slice(0, 60);
+    };
+    const rows = run(q);
+    v.innerHTML = `
+      <h1>القاموس</h1>
+      <div class="small muted">${all.length} كلمة وعبارة من كل الدروس</div>
+      <input class="txt" id="q" placeholder="دوّر بالعربي أو بالفرنساوي…" value="${esc(q)}" style="margin:10px 0 12px">
+      <div id="res">${rows.map(w => `<div class="vocab"><div class="grow">
+        <div class="w">${esc(w.fr)} <span class="pos">${esc(w.pos || '')}</span></div>
+        <div class="ar">${esc(w.ar)}</div>
+        <div class="small muted"><a href="#/lesson/${w.lesson}" style="color:inherit">${w.level} · ${esc(w.lessonTitle)}</a></div>
+      </div>${spk(w.a, w.fr)}</div>`).join('') || '<p class="muted">مفيش نتايج.</p>'}</div>`;
+    const inp = $('#q');
+    inp.oninput = () => {
+      const r = run(inp.value);
+      $('#res').innerHTML = r.map(w => `<div class="vocab"><div class="grow">
+        <div class="w">${esc(w.fr)} <span class="pos">${esc(w.pos || '')}</span></div>
+        <div class="ar">${esc(w.ar)}</div>
+        <div class="small muted"><a href="#/lesson/${w.lesson}" style="color:inherit">${w.level} · ${esc(w.lessonTitle)}</a></div>
+      </div>${spk(w.a, w.fr)}</div>`).join('') || '<p class="muted">مفيش نتايج.</p>';
+    };
+  }
+
+  /* ---------- grammar index ---------- */
+  function grammar(arg, v) {
+    const items = allLessons().filter(l => l.grammar && l.grammar.title);
+    v.innerHTML = `<h1>القواعد</h1><div class="small muted">${items.length} قاعدة مشروحة بالعربي</div>
+      <div class="card" style="margin-top:10px">${items.map(l => `
+        <a class="lesson-row" href="#/lesson/${l.id}" data-gtab="1">
+          <div class="num">${l.level.id.replace(/[0-9]/g, '')}</div>
+          <div class="grow"><div style="font-size:14px;font-weight:600">${esc(l.grammar.title)}</div>
+          <div class="small muted">${l.level.id} · ${esc(l.title_ar)}</div></div><div class="small muted">›</div>
+        </a>`).join('')}</div>`;
+  }
+
+  /* ---------- exams ---------- */
+  function exams(arg, v) {
+    v.innerHTML = `<h1>الامتحانات</h1>
+      <div class="small muted">الطريق الرسمي: DELF للـA1–B2 وDALF للـC1–C2، من Centre international d'études françaises.</div>
+      <div style="margin-top:12px">${D.exams.map(e => `
+        <div class="card">
+          <div class="row between"><h3 style="margin:0">${esc(e.name)}</h3><span class="pill" style="background:${(levelById(e.level) || {}).color || 'var(--ink)'};color:#fff;border:0">${esc(e.level)}</span></div>
+          <div class="small muted" style="margin:6px 0 8px">${esc(e.desc)}</div>
+          <table class="g"><tbody>${e.parts.map(p => `<tr><td>${esc(p[0])}</td><td class="ltr">${esc(p[1])}</td></tr>`).join('')}</tbody></table>
+          <div class="small" style="margin-top:6px">${esc(e.note)}</div>
+        </div>`).join('')}</div>`;
+  }
+
+  /* ---------- pronunciation lab ---------- */
+  function pron(arg, v) {
+    v.innerHTML = `<h1>معمل النطق</h1>
+      <div class="small muted">أصوات الفرنساوي اللي بتوجع دماغ العربي — بالصوت والأمثلة.</div>
+      <div style="margin-top:12px">${D.pron.map(p => `
+        <div class="card">
+          <div class="row between"><h3 style="margin:0">${esc(p.title)}</h3><span class="pill gold">${esc(p.ipa)}</span></div>
+          <p class="small" style="margin:6px 0">${esc(p.hint)}</p>
+          ${(p.examples || []).map(e => `<div class="row" style="align-items:flex-start;margin-top:4px">
+            <div class="grow"><span class="fr" style="font-size:15px">${esc(e.fr)}</span><div class="small muted">${esc(e.ar)}</div></div>
+            ${spk(e.a, e.fr)}</div>`).join('')}
+        </div>`).join('')}</div>`;
+  }
+
+  /* ---------- placement test ---------- */
+  let testState = null;
+  function test(arg, v) {
+    const qs = D.placement;
+    if (!testState) testState = { i: 0, score: {}, answers: {} };
+    if (testState.i >= qs.length) {
+      const by = {};
+      qs.forEach((q, i) => { const L = q.level; by[L] = by[L] || { ok: 0, n: 0 }; by[L].n++; if (testState.answers[i]) by[L].ok++; });
+      let rec = 'A1';
+      D.levels.forEach(l => { if (by[l.id] && by[l.id].ok / by[l.id].n >= 0.6) rec = l.id; });
+      S.test = rec; save();
+      const idx = D.levels.findIndex(l => l.id === rec);
+      v.innerHTML = `<div class="card" style="text-align:center">
+        <div class="small muted">نتيجة تحديد المستوى</div>
+        <div style="font-family:var(--serif);font-size:44px;color:var(--rouge);margin:6px 0">${rec}</div>
+        <div class="muted">مستواك المقترح: ${esc(D.levels[idx].name_ar)}</div>
+        <div class="small muted" style="margin-top:8px">${esc(D.levels[idx].desc)}</div>
+        <a class="btn rouge" href="#/level/${rec}" style="margin-top:14px">ابدأ من ${rec}</a>
+        <button class="btn ghost" id="retest" style="margin-top:8px">أعد الاختبار</button>
+      </div>`;
+      $('#retest').onclick = () => { testState = null; test(null, v); };
+      return;
+    }
+    const q = qs[testState.i];
+    v.innerHTML = `<div class="small muted">سؤال ${testState.i + 1} من ${qs.length} · ${esc(q.level)}</div>
+      <div class="progress" style="margin:6px 0 14px"><i style="width:${Math.round(100 * testState.i / qs.length)}%"></i></div>
+      <div class="ex"><div class="q" dir="auto">${esc(q.q)}</div>
+        ${q.options.map((o, k) => `<button class="opt" data-k="${k}" ${/[A-Za-z]/.test(o)?'dir="auto"':''}>${esc(o)}</button>`).join('')}
+      </div>`;
+    $$('.opt', v).forEach(b => b.onclick = () => {
+      testState.answers[testState.i] = +b.dataset.k === q.answer;
+      testState.i++; test(null, v);
+    });
+  }
+
+  /* ---------- me ---------- */
+  function me(arg, v) {
+    const done = totalDone(), total = allLessons().length;
+    v.innerHTML = `<h1>أنا</h1>
+      <div class="grid2" style="margin:10px 0 14px">
+        <div class="stat"><b>${done}</b><span>درس خلصته</span></div>
+        <div class="stat"><b>${S.streak.n || 0}</b><span>يوم متواصل</span></div>
+        <div class="stat"><b>${S.xp || 0}</b><span>نقطة</span></div>
+        <div class="stat"><b>${S.test || '—'}</b><span>مستواك</span></div>
+      </div>
+      <div class="card">
+        <div class="row between"><h3 style="margin:0">دفتر الأخطاء</h3><span class="small muted">${S.mistakes.length}</span></div>
+        ${S.mistakes.length ? S.mistakes.slice(0, 8).map(m => `<div class="vocab"><div class="grow">
+            <div class="small">${esc(m.q || '')}</div>
+            <div class="small"><span style="color:var(--bad)">${esc(m.mine || '')}</span> → <b>${esc(m.correct || '')}</b></div>
+          </div></div>`).join('') : '<div class="small muted">مفيش أخطاء محفوظة. لسه بدري.</div>'}
+      </div>
+      <div class="card">
+        <div class="row between"><span>الوضع الليلي</span>
+          <button class="btn sm ${S.dark ? 'rouge' : 'ghost'}" id="dark">${S.dark ? 'مفعّل' : 'مقفول'}</button></div>
+        <div class="row between" style="margin-top:10px"><span>تصفير التقدّم</span>
+          <button class="btn sm ghost" id="reset">امسح</button></div>
+      </div>
+      <div class="card">
+        <h3>عن التطبيق</h3>
+        <p class="small muted">بونجور — كورس الفرنساوي من الصفر للاحتراف (A1 → C2). ${total} درس، صوت لكل كلمة، وتمارين تصحح لوحدها.</p>
+        <p class="small muted">محمد ماجد — مالك ومطوّر.</p>
+        <p class="small muted">الإصدار ${D.app.version} · ${esc(D.app.date)}</p>
+      </div>`;
+    $('#dark').onclick = () => { S.dark = !S.dark; save(); document.body.classList.toggle('dark', S.dark); me(null, v); };
+    $('#reset').onclick = () => { if (confirm('هتمسح كل التقدّم؟')) { S = blank(); save(); document.body.classList.remove('dark'); me(null, v); } };
+  }
+
+  /* ---------- global click for audio ---------- */
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-audio]');
+    if (b) { e.preventDefault(); play(b.dataset.audio, b.dataset.text); }
+    const back = e.target.closest('#backBtn');
+    if (back) { history.length > 1 ? history.back() : (location.hash = '#/home'); }
+  });
+
+  /* ---------- boot ---------- */
+  document.body.classList.toggle('dark', !!S.dark);
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  route();
+})();

@@ -60,6 +60,7 @@
 
   /* ---------- router ---------- */
   function route() {
+    if (window.__mockTimer) { clearInterval(window.__mockTimer); window.__mockTimer = null; }
     const h = (location.hash || '#/home').replace(/^#\/?/, '');
     const _p = h.split('/');
     const page = _p[0];
@@ -70,7 +71,7 @@
     $('#topRight').innerHTML = '';
     const view = $('#view');
     view.innerHTML = '';
-    const pages = { home, level, lesson, dict, grammar, exams, pron, me, test, review, stories, story };
+    const pages = { home, level, lesson, dict, grammar, exams, pron, me, test, review, stories, story, mock };
     try{ (pages[page] || home)(arg, view); }catch(err){ console.error(err); view.innerHTML='<div class="card"><h3>حصلت مشكلة في الصفحة</h3><p class="small muted">جرّب ترجع للرئيسية.</p><a class="btn" href="#/home">الرئيسية</a></div>'; }
     window.scrollTo(0, 0);
   }
@@ -376,6 +377,11 @@
   function exams(arg, v) {
     v.innerHTML = `<h1>الامتحانات</h1>
       <div class="small muted">الطريق الرسمي: DELF للـA1–B2 وDALF للـC1–C2، من Centre international d'études françaises.</div>
+      <div class="card" style="margin-top:12px">
+        <div class="row between"><h3 style="margin:0">امتحان تجريبي بالوقت</h3><span class="pill gold">١٠ دقايق</span></div>
+        <div class="small muted" style="margin:6px 0 10px">١٢ سؤال من منهج المستوى، بيقفل لوحده لما الوقت يخلص، وفي الآخر بتراجع غلطاتك.</div>
+        <div class="row" style="gap:6px;flex-wrap:wrap">${D.levels.map(l => `<a class="pill" href="#/mock/${l.id}" style="text-decoration:none;color:inherit">${l.id}${(S.mockBest || {})[l.id] ? ' · ' + S.mockBest[l.id] + '%' : ''}</a>`).join('')}</div>
+      </div>
       <div style="margin-top:12px">${D.exams.map(e => `
         <div class="card">
           <div class="row between"><h3 style="margin:0">${esc(e.name)}</h3><span class="pill" style="background:${(levelById(e.level) || {}).color || 'var(--ink)'};color:#fff;border:0">${esc(e.level)}</span></div>
@@ -548,6 +554,92 @@
     Array.prototype.forEach.call(document.querySelectorAll('[data-q]'), function (b) {
       b.onclick = function () { st.ans[+b.dataset.q] = +b.dataset.k; story(s.id, v); };
     });
+  }
+
+
+  /* ---------- mock exam (timed) ---------- */
+  function mockPool(levelId) {
+    const lv = D.levels.find(function (l) { return l.id === levelId; });
+    if (!lv) return [];
+    const mcq = [], fill = [];
+    lv.lessons.forEach(function (les) {
+      (les.exercises || []).forEach(function (e) {
+        if (e.type === 'mcq') mcq.push(Object.assign({ lesson: les.title_ar }, e));
+        if (e.type === 'fill') fill.push(Object.assign({ lesson: les.title_ar }, e));
+      });
+    });
+    const pick = (arr, n) => arr.slice(0, n);
+    return pick(mcq, 8).concat(pick(fill, 4)).map(function (e, i) { return Object.assign({ idx: i }, e); });
+  }
+  let mockState = null;
+  function mock(arg, v) {
+    const lv = D.levels.find(function (l) { return l.id === arg; }) || D.levels[0];
+    if (!mockState || mockState.level !== lv.id) {
+      mockState = { level: lv.id, qs: mockPool(lv.id), i: 0, ans: {}, end: Date.now() + 10 * 60000, done: false, typed: '' };
+    }
+    const st = mockState;
+    if (st.done) {
+      const ok = st.qs.filter(function (q, i) { return st.ans[i] === true; }).length;
+      const pct = Math.round(100 * ok / st.qs.length);
+      const wrong = st.qs.filter(function (q, i) { return st.ans[i] !== true; });
+      const best = (S.mockBest || {})[lv.id] || 0;
+      if (pct > best) { S.mockBest = S.mockBest || {}; S.mockBest[lv.id] = pct; save(); }
+      v.innerHTML = '<div class="card" style="text-align:center">' +
+        '<div class="score-ring" style="--p:' + pct + '%"><span>' + ok + '/' + st.qs.length + '</span></div>' +
+        '<h2>نتيجة الامتحان التجريبي</h2>' +
+        '<p class="small muted">' + lv.id + ' · ' + pct + '% · أحسن نتيجة ليك: ' + Math.max(best, pct) + '%</p></div>' +
+        (wrong.length ? '<h3 style="margin:16px 0 8px">راجع اللي غلطت فيه</h3>' + wrong.map(function (q) {
+          const right = q.type === 'mcq' ? q.options[q.answer] : q.answer;
+          return '<div class="card"><div class="small muted">' + esc(q.lesson || '') + '</div>' +
+            '<div style="font-weight:600;margin:4px 0">' + esc(q.q) + '</div>' +
+            '<div class="small" style="color:#7A9E7E">الصح: ' + esc(right) + '</div>' +
+            (q.why ? '<div class="small muted" style="margin-top:4px">' + esc(q.why) + '</div>' : '') + '</div>';
+        }).join('') : '<div class="card"><p>كل الإجابات صح. جرّب مستوى أعلى.</p></div>') +
+        '<div class="row" style="gap:8px"><a class="btn ghost" href="#/exams">الامتحانات</a>' +
+        '<button class="btn rouge" id="retryMock">امتحان تاني</button></div>';
+      document.getElementById('retryMock').onclick = function () { mockState = null; mock(lv.id, v); };
+      return;
+    }
+    const q = st.qs[st.i];
+    const left = Math.max(0, Math.round((st.end - Date.now()) / 1000));
+    const mm = Math.floor(left / 60), ss = ('0' + (left % 60)).slice(-2);
+    v.innerHTML = '<div class="row between"><span class="pill gold">امتحان تجريبي · ' + lv.id + '</span>' +
+      '<span class="pill" id="clock">' + mm + ':' + ss + '</span></div>' +
+      '<div class="progress" style="margin:10px 0 14px"><i style="width:' + Math.round(100 * st.i / st.qs.length) + '%"></i></div>' +
+      '<div class="card"><div class="small muted" style="margin-bottom:6px">سؤال ' + (st.i + 1) + ' من ' + st.qs.length + '</div>' +
+      '<div style="font-weight:600;font-size:16px;line-height:1.6;' + (/[\u0600-\u06FF]/.test(q.q) ? '' : 'direction:ltr;text-align:left') + '">' + esc(q.q) + '</div>' +
+      (q.hint ? '<div class="small muted" style="margin-top:6px">' + esc(q.hint) + '</div>' : '') +
+      '</div>' +
+      (q.type === 'mcq'
+        ? q.options.map(function (o, k) {
+            return '<button class="btn ghost" style="display:block;width:100%;text-align:left;direction:ltr;margin-bottom:6px" data-opt="' + k + '">' + esc(o) + '</button>';
+          }).join('')
+        : '<input id="fillIn" class="btn ghost" style="width:100%;direction:ltr;text-align:left;padding:12px 14px" placeholder="اكتب الإجابة بالفرنساوي" value="' + esc(st.typed || '') + '">' +
+          '<button class="btn rouge" id="sendFill" style="margin-top:8px;width:100%">التالي</button>') +
+      '<button class="btn ghost" id="skipMock" style="margin-top:6px;width:100%">سيبها وكمّل</button>';
+    const tick = function () {
+      const el = document.getElementById('clock');
+      if (!el) return;
+      const l = Math.max(0, Math.round((st.end - Date.now()) / 1000));
+      el.textContent = Math.floor(l / 60) + ':' + ('0' + (l % 60)).slice(-2);
+      if (l <= 0) { st.done = true; if (window.__mockTimer) { clearInterval(window.__mockTimer); window.__mockTimer = null; } mock(lv.id, v); }
+    };
+    if (!window.__mockTimer) window.__mockTimer = setInterval(tick, 1000);
+    const nextQ = function (correct) {
+      st.ans[st.i] = correct; st.i++; st.typed = '';
+      if (st.i >= st.qs.length) { st.done = true; if (window.__mockTimer) { clearInterval(window.__mockTimer); window.__mockTimer = null; } }
+      mock(lv.id, v);
+    };
+    Array.prototype.forEach.call(document.querySelectorAll('[data-opt]'), function (b) {
+      b.onclick = function () { nextQ(+b.dataset.opt === q.answer); };
+    });
+    const send = document.getElementById('sendFill');
+    if (send) send.onclick = function () {
+      const val = (document.getElementById('fillIn').value || '').trim();
+      const okAns = [q.answer].concat(q.alt || []).map(function (x) { return x.toLowerCase().replace(/\s+/g, ' ').trim(); });
+      nextQ(okAns.indexOf(val.toLowerCase().replace(/\s+/g, ' ').trim()) >= 0);
+    };
+    document.getElementById('skipMock').onclick = function () { nextQ(false); };
   }
 
   /* ---------- me ---------- */

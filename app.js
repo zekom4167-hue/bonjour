@@ -1125,8 +1125,9 @@
       <div class="card">
         <h3>عن التطبيق</h3>
         <p class="small muted">بونجور — كورس الفرنساوي من الصفر للاحتراف (A1 → C2). ${total} درس، صوت لكل كلمة، وتمارين تصحح لوحدها.</p>
-        <p class="small muted">محمد ماجد — مالك ومطوّر.</p>
-        <p class="ownline">ENG/ MOHAMED MAGED · OWNER</p>
+        <p class="small muted">محمد ماجد — مالك ومصمّم.</p>
+        <svg class="mm aboutmm" viewBox="0 0 64 64" aria-hidden="true"><rect x="1.6" y="1.6" width="60.8" height="60.8" rx="14" fill="none" stroke="currentColor" stroke-width="2"/><text x="32" y="42" text-anchor="middle" font-family="Georgia,serif" font-size="25" letter-spacing="1.5" fill="currentColor">MM</text></svg>
+        <p class="ownline">ENG/ MOHAMED MAGED · OWNER &amp; DESIGNER</p>
         <p class="small muted">الإصدار ${D.app.version} · ${esc(D.app.date)}</p>
         <a class="btn ghost sm" href="${D.app.apk}" style="margin-top:8px">تحميل APK (أندرويد)</a>
       </div>`;

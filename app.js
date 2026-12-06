@@ -70,7 +70,7 @@
     $('#topRight').innerHTML = '';
     const view = $('#view');
     view.innerHTML = '';
-    const pages = { home, level, lesson, dict, grammar, exams, pron, me, test, review };
+    const pages = { home, level, lesson, dict, grammar, exams, pron, me, test, review, stories, story };
     try{ (pages[page] || home)(arg, view); }catch(err){ console.error(err); view.innerHTML='<div class="card"><h3>حصلت مشكلة في الصفحة</h3><p class="small muted">جرّب ترجع للرئيسية.</p><a class="btn" href="#/home">الرئيسية</a></div>'; }
     window.scrollTo(0, 0);
   }
@@ -104,6 +104,12 @@
       <div class="row between"><span class="pill gold">مراجعة النهاردة</span><span class="small muted">${(() => { const d = dueList(); const n = d.due.length + Math.min(d.fresh.length, 10); return n === 0 ? 'خلصت' : (n === 1 ? 'بطاقة واحدة' : (n === 2 ? 'بطاقتين' : (n <= 10 ? n + ' بطاقات' : n + ' بطاقة'))); })()}</span></div>
       <div style="margin-top:6px;font-weight:600">بطاقات الكلمات اللي اتعلمتها</div>
       <div class="small muted">اللي مش عارفها بترجع تاني بعد شوية</div>
+    </a>
+
+    <a class="card tap" href="#/stories" style="display:block;text-decoration:none;color:inherit">
+      <div class="row between"><span class="pill gold">جديد في 1.2</span><span class="small muted">${(D.stories || []).length} حكايات</span></div>
+      <div style="margin-top:6px;font-weight:600">حكايات بونجور</div>
+      <div class="small muted">قصة لكل مستوى، بالصوت والترجمة وأسئلة فهم</div>
     </a>
 
     <div class="grid2" style="margin-bottom:14px">
@@ -490,6 +496,57 @@
         reviewState.results.push(good); reviewState.i++; reviewState.shown = false;
         save(); review(null, v);
       };
+    });
+  }
+
+
+  /* ---------- stories ---------- */
+  function stories(arg, v) {
+    const list = D.stories || [];
+    v.innerHTML = '<h1>حكايات</h1><p class="small muted">قصة واحدة لكل مستوى. اسمع الفقرة، اقرا الترجمة، وبعدين جاوب أسئلة الفهم.</p>' +
+      list.map(function (s) {
+        const lv = D.levels.find(function (l) { return l.id === s.level; }) || {};
+        return '<a class="card tap" href="#/story/' + s.id + '" style="display:block;text-decoration:none;color:inherit">' +
+          '<div class="row between"><span class="pill gold">' + s.level + ' · ' + esc(lv.name_ar || '') + '</span>' +
+          '<span class="small muted">' + s.paras.length + ' فقرات · ' + s.questions.length + ' أسئلة</span></div>' +
+          '<h3 style="margin:8px 0 2px">' + esc(s.title_ar) + '</h3>' +
+          '<div class="muted small">' + fr(s.title_fr) + '</div></a>';
+      }).join('');
+  }
+  let storyState = null;
+  function story(arg, v) {
+    const s = (D.stories || []).find(function (x) { return x.id === arg; });
+    if (!s) { v.innerHTML = '<div class="card">القصة مش موجودة.</div>'; return; }
+    if (!storyState || storyState.id !== s.id) storyState = { id: s.id, showAr: true, ans: {} };
+    const st = storyState;
+    v.innerHTML = '<h1 style="margin-bottom:2px">' + esc(s.title_ar) + '</h1>' +
+      '<div class="muted small">' + fr(s.title_fr) + '</div>' +
+      '<div class="row between" style="margin:10px 0 10px"><span class="pill gold">' + s.level + '</span>' +
+      '<button class="pill" id="tr">' + (st.showAr ? 'اخفي الترجمة' : 'اظهر الترجمة') + '</button></div>' +
+      (s.intro_ar ? '<p class="small muted">' + esc(s.intro_ar) + '</p>' : '') +
+      s.paras.map(function (p, i) {
+        return '<div class="card"><div class="row between"><span class="small muted">الفقرة ' + (i + 1) + '</span>' + spk(p.a, p.fr) + '</div>' +
+          '<div style="direction:ltr;text-align:left;font-size:16px;line-height:1.75;margin-top:4px">' + esc(p.fr) + '</div>' +
+          (st.showAr ? '<div class="small muted" style="margin-top:8px;line-height:1.8">' + esc(p.ar) + '</div>' : '') + '</div>';
+      }).join('') +
+      '<h2 style="margin:18px 0 4px">أسئلة الفهم</h2>' +
+      s.questions.map(function (q, qi) {
+        const chosen = st.ans[qi];
+        return '<div class="card"><div style="font-weight:600;margin-bottom:8px">' + (qi + 1) + '. ' + esc(q.q_ar) + '</div>' +
+          q.opts.map(function (o, k) {
+            let style = 'display:block;width:100%;text-align:left;direction:ltr;margin-bottom:6px';
+            let cls = 'btn ghost';
+            if (chosen !== undefined && k === q.answer) cls = 'btn';
+            const mark = (chosen !== undefined && k === q.answer) ? ' ✓' : (chosen === k ? ' ✗' : '');
+            return '<button class="' + cls + '" style="' + style + '" data-q="' + qi + '" data-k="' + k + '">' + esc(o) + mark + '</button>';
+          }).join('') + '</div>';
+      }).join('') +
+      '<div class="row" style="gap:8px;margin-top:6px"><a class="btn ghost" href="#/stories">كل الحكايات</a>' +
+      '<button class="btn rouge" id="againStory">من الأول</button></div>';
+    document.getElementById('tr').onclick = function () { st.showAr = !st.showAr; story(s.id, v); };
+    document.getElementById('againStory').onclick = function () { st.ans = {}; story(s.id, v); };
+    Array.prototype.forEach.call(document.querySelectorAll('[data-q]'), function (b) {
+      b.onclick = function () { st.ans[+b.dataset.q] = +b.dataset.k; story(s.id, v); };
     });
   }
 

@@ -91,6 +91,7 @@
         <div class="pill" style="background:rgba(255,255,255,.10);border-color:rgba(255,255,255,.18);color:#fff">${done} من ${total} درس</div>
         <div class="pill" style="background:rgba(255,255,255,.10);border-color:rgba(255,255,255,.18);color:#fff">${S.streak.n || 0} يوم متواصل</div>
       </div>
+      <a class="pill" href="${D.app.apk}" style="margin-top:12px;background:rgba(255,255,255,.10);border-color:rgba(255,255,255,.22);color:#fff;text-decoration:none">تحميل نسخة أندرويد (APK) ↓</a>
     </div>
 
     <a class="card tap" href="#/lesson/${next.id}" style="display:block;text-decoration:none;color:inherit">
@@ -449,6 +450,7 @@
         <p class="small muted">بونجور — كورس الفرنساوي من الصفر للاحتراف (A1 → C2). ${total} درس، صوت لكل كلمة، وتمارين تصحح لوحدها.</p>
         <p class="small muted">محمد ماجد — مالك ومطوّر.</p>
         <p class="small muted">الإصدار ${D.app.version} · ${esc(D.app.date)}</p>
+        <a class="btn ghost sm" href="${D.app.apk}" style="margin-top:8px">تحميل APK (أندرويد)</a>
       </div>`;
     $('#dark').onclick = () => { S.dark = !S.dark; save(); document.body.classList.toggle('dark', S.dark); me(null, v); };
     $('#reset').onclick = () => { if (confirm('هتمسح كل التقدّم؟')) { S = blank(); save(); document.body.classList.remove('dark'); me(null, v); } };

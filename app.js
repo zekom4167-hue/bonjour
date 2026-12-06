@@ -63,6 +63,15 @@
     return S.today;
   }
   const goalLeft = () => Math.max(0, (S.goal || 20) - (today().cards + today().lessons * 5));
+  function logAct(kind, n) {
+    S.log = S.log || {};
+    const k = todayStr2();
+    const e = S.log[k] || { c: 0, l: 0 };
+    if (kind === 'c') e.c += (n || 1); else e.l += (n || 1);
+    S.log[k] = e;
+    const keys = Object.keys(S.log).sort();
+    while (keys.length > 60) { delete S.log[keys.shift()]; }
+  }
   function bumpStreak() {
     const t = todayStr();
     if (S.streak.d === t) return;
@@ -83,7 +92,7 @@
     $('#topRight').innerHTML = '';
     const view = $('#view');
     view.innerHTML = '';
-    const pages = { home, level, lesson, dict, grammar, exams, pron, me, test, review, stories, story, mock, stats, listen, write, mistakes, sentences, cert, plan };
+    const pages = { home, level, lesson, dict, grammar, exams, pron, me, test, review, stories, story, mock, stats, listen, write, mistakes, sentences, cert, plan, week };
     try{ (pages[page] || home)(arg, view); }catch(err){ console.error(err); view.innerHTML='<div class="card"><h3>حصلت مشكلة في الصفحة</h3><p class="small muted">جرّب ترجع للرئيسية.</p><a class="btn" href="#/home">الرئيسية</a></div>'; }
     window.scrollTo(0, 0);
   }
@@ -103,7 +112,7 @@
       <div class="row" style="margin-top:14px;gap:8px">
         <div class="pill" style="background:rgba(255,255,255,.10);border-color:rgba(255,255,255,.18);color:#fff">${done} من ${total} درس</div>
         <div class="pill" style="background:rgba(255,255,255,.10);border-color:rgba(255,255,255,.18);color:#fff">${S.streak.n || 0} يوم متواصل</div>
-        <div class="pill" style="background:rgba(255,255,255,.10);border-color:rgba(255,255,255,.18);color:#fff">هدف النهاردة: ${Math.min(100, Math.round(100 * (today().cards + today().lessons * 5) / (S.goal || 20)))}%</div>
+        <div class="pill" style="background:rgba(255,255,255,.10);border-color:rgba(255,255,255,.18);color:#fff">هدف النهاردة: <span dir="ltr">${Math.min(100, Math.round(100 * (today().cards + today().lessons * 5) / (S.goal || 20)))}%</span></div>
       </div>
       <a class="pill" href="${D.app.apk}" style="margin-top:12px;background:rgba(255,255,255,.10);border-color:rgba(255,255,255,.22);color:#fff;text-decoration:none">تحميل نسخة أندرويد (APK) ↓</a>
     </div>
@@ -349,7 +358,7 @@
     const pct = Math.round(100 * ok / exs.length);
     const prev = S.done[L.id] || 0;
     S.done[L.id] = Math.max(prev, pct / 100);
-    S.xp += ok * 5; bumpStreak(); today().lessons++; S.last = L.id; save();
+    S.xp += ok * 5; bumpStreak(); today().lessons++; logAct('l'); S.last = L.id; save();
     const nextL = allLessons().find(x => x.id !== L.id && !S.done[x.id]);
     el.innerHTML = `<div class="card" style="text-align:center">
       <div class="score-ring" style="--p:${pct}%"><span>${pct}%</span></div>
@@ -541,7 +550,7 @@
         const good = b.dataset.grade === '1';
         const k = ckey(w), prev = S.cards[k] || { b: 0 };
         const box = good ? Math.min(prev.b + 1, STEPS.length - 1) : 0;
-        S.cards[k] = { b: box, due: Date.now() + (good ? STEPS[box] * DAY : 10 * 60000) }; today().cards++;
+        S.cards[k] = { b: box, due: Date.now() + (good ? STEPS[box] * DAY : 10 * 60000) }; today().cards++; logAct('c');
         S.xp = (S.xp || 0) + (good ? 2 : 0);
         reviewState.results.push(good); reviewState.i++; reviewState.shown = false;
         save(); review(null, v);
@@ -692,6 +701,34 @@
 
 
 
+
+
+  /* ---------- weekly activity ---------- */
+  function week(arg, v) {
+    const days = [];
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date(); d.setDate(d.getDate() - i);
+      const key = d.toLocaleDateString('en-CA');
+      const e = (S.log || {})[key] || { c: 0, l: 0 };
+      days.push({ key: key, label: d.toLocaleDateString('ar-EG', { weekday: 'short' }), c: e.c, l: e.l, pts: e.c + e.l * 5 });
+    }
+    const max = Math.max.apply(null, days.map(function (x) { return x.pts; }).concat([(S.goal || 20)]));
+    const totalCards = days.reduce(function (a, x) { return a + x.c; }, 0);
+    const totalLessons = days.reduce(function (a, x) { return a + x.l; }, 0);
+    v.innerHTML = '<h1>أسبوعك</h1>' +
+      '<p class="small muted">آخر ٧ أيام: ' + totalCards + ' بطاقة · ' + totalLessons + ' درس.</p>' +
+      '<div class="card"><div style="display:flex;align-items:flex-end;gap:8px;height:170px;justify-content:space-between">' +
+      days.map(function (x) {
+        const h = Math.round(140 * x.pts / Math.max(1, max));
+        return '<div style="flex:1;text-align:center">' +
+          '<div class="small muted" style="font-size:10px">' + (x.pts || '') + '</div>' +
+          '<div style="height:' + Math.max(4, h) + 'px;background:' + (x.pts >= (S.goal || 20) ? 'var(--rouge,#c0503f)' : 'rgba(22,35,63,.25)') + ';border-radius:6px;margin-top:4px"></div>' +
+          '<div class="small muted" style="font-size:10px;margin-top:4px">' + x.label + '</div></div>';
+      }).join('') + '</div>' +
+      '<div class="small muted" style="margin-top:10px">الخط الأحمر = أي يوم وصلت فيه لهدفك (' + (S.goal || 20) + ').</div></div>' +
+      '<div class="card"><div class="row between"><b>الأيام اللي وصلت فيها للهدف</b><span>' + days.filter(function (x) { return x.pts >= (S.goal || 20); }).length + '/7</span></div></div>' +
+      '<div class="row" style="gap:8px"><a class="btn ghost" href="#/stats">لوحة تقدمي</a><a class="btn ghost" href="#/review">راجع دلوقتي</a></div>';
+  }
 
   /* ---------- 7-day plan ---------- */
   function plan(arg, v) {
@@ -1035,6 +1072,7 @@
         return '<div class="row between" style="margin-top:6px"><span class="small">' + labels[i] + '</span><span class="small muted">' + n + '</span></div>' +
           '<div class="progress" style="margin-top:4px"><i style="width:' + Math.round(100 * n / Math.max(1, learned)) + '%"></i></div>';
       }).join('') + '</div>' +
+      '<a class="btn ghost" href="#/week" style="display:block;margin-top:12px;text-align:center">أسبوعك</a>' +
       '<a class="btn ghost" href="#/review" style="display:block;margin-top:12px;text-align:center">راجع النهاردة (' + (d.due.length + Math.min(d.fresh.length, 10)) + ')</a></div>' +
       ((S.mockBest && Object.keys(S.mockBest).length) ? '<div class="card"><h3 style="margin:0 0 8px">امتحانات تجريبية</h3>' +
         Object.keys(S.mockBest).sort().map(function (k) {
@@ -1088,6 +1126,7 @@
         <h3>عن التطبيق</h3>
         <p class="small muted">بونجور — كورس الفرنساوي من الصفر للاحتراف (A1 → C2). ${total} درس، صوت لكل كلمة، وتمارين تصحح لوحدها.</p>
         <p class="small muted">محمد ماجد — مالك ومطوّر.</p>
+        <p class="ownline">ENG/ MOHAMED MAGED · OWNER</p>
         <p class="small muted">الإصدار ${D.app.version} · ${esc(D.app.date)}</p>
         <a class="btn ghost sm" href="${D.app.apk}" style="margin-top:8px">تحميل APK (أندرويد)</a>
       </div>`;
@@ -1115,6 +1154,8 @@
   });
 
   /* ---------- boot ---------- */
+  const _sp = document.getElementById('splash');
+  if (_sp) setTimeout(function () { _sp.classList.add('out'); setTimeout(function () { _sp.remove(); }, 500); }, 520);
   document.body.classList.toggle('dark', !!S.dark);
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   route();

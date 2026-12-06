@@ -130,3 +130,14 @@ input.txt.ltr,textarea.txt.ltr{direction:ltr;text-align:left;font-family:var(--s
 .stat b{display:block;font-family:var(--serif);font-size:20px;color:var(--ink)}
 .stat span{font-size:11.5px;color:var(--ink2)}
 .kbd{border:1px solid var(--line);border-radius:6px;padding:0 5px;font-size:12px;font-family:var(--serif);direction:ltr;display:inline-block}
+
+/* owner identity */
+#sitefoot{padding:18px 16px 78px;text-align:center;font-size:10.5px;letter-spacing:1.6px;color:#8a90a0;direction:ltr;font-family:var(--ar)}
+body.dark #sitefoot{color:#6b7488}
+#splash{position:fixed;inset:0;background:var(--paper);z-index:99;display:flex;align-items:center;justify-content:center;transition:opacity .45s ease}
+#splash.out{opacity:0;pointer-events:none}
+.splash-in{text-align:center}
+.splash-fr{font-family:var(--serif);font-style:italic;font-size:40px;color:var(--ink)}
+.splash-ar{font-size:14px;color:var(--rouge);margin-top:-2px}
+.splash-own{margin-top:22px;font-size:10.5px;letter-spacing:1.6px;color:#8a90a0;direction:ltr}
+.ownline{font-size:10.5px;letter-spacing:1.4px;color:#8a90a0;direction:ltr;text-align:center;margin-top:8px}

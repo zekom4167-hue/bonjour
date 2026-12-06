@@ -83,7 +83,7 @@
     $('#topRight').innerHTML = '';
     const view = $('#view');
     view.innerHTML = '';
-    const pages = { home, level, lesson, dict, grammar, exams, pron, me, test, review, stories, story, mock, stats, listen, write };
+    const pages = { home, level, lesson, dict, grammar, exams, pron, me, test, review, stories, story, mock, stats, listen, write, mistakes };
     try{ (pages[page] || home)(arg, view); }catch(err){ console.error(err); view.innerHTML='<div class="card"><h3>حصلت مشكلة في الصفحة</h3><p class="small muted">جرّب ترجع للرئيسية.</p><a class="btn" href="#/home">الرئيسية</a></div>'; }
     window.scrollTo(0, 0);
   }
@@ -681,6 +681,56 @@
 
 
 
+
+  /* ---------- mistakes drill ---------- */
+  const deacc2 = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[’']/g, "'").replace(/\s+/g, ' ').trim();
+  let mistState = { open: -1 };
+  function mistakes(arg, v) {
+    const list = S.mistakes || [];
+    const all = allLessons().flatMap(function (l) { return (l.vocab || []).map(function (w) { return Object.assign({ level: l.levelId }, w); }); });
+    const render = function () {
+      if (!list.length) {
+        v.innerHTML = '<h1>دفتر الأخطاء</h1><div class="card"><p>مفيش أخطاء محفوظة. دفتر الأخطاء بيتعبى من تمرين الكتابة والامتحانات.</p>' +
+          '<div class="row" style="gap:8px"><a class="btn ghost" href="#/write">تمرين الكتابة</a><a class="btn ghost" href="#/home">الرئيسية</a></div></div>';
+        return;
+      }
+      v.innerHTML = '<h1>دفتر الأخطاء</h1>' +
+        '<p class="small muted">' + (list.length === 1 ? 'غلطة واحدة' : (list.length === 2 ? 'غلطتين' : list.length + ' غلطات')) + '. اكتب الكلمة الصح وتطلع من الدفتر.</p>' +
+        list.map(function (m, i) {
+          const w = all.find(function (x) { return deacc2(x.fr) === deacc2(m.correct); }) || {};
+          const open = mistState.open === i;
+          return '<div class="card"><div class="row between"><div class="grow">' +
+            '<div class="small">' + esc(m.q || '') + '</div>' +
+            '<div class="small"><span style="color:var(--bad)">' + esc(m.mine || '—') + '</span> → <b style="direction:ltr;display:inline-block">' + esc(m.correct || '') + '</b></div>' +
+            '</div>' + (w.a ? spk(w.a, m.correct) : '') + '</div>' +
+            (open
+              ? '<input class="txt" id="mIn' + i + '" placeholder="اكتب الصح…" style="direction:ltr;text-align:left;margin-top:8px">' +
+                '<button class="btn rouge" data-mok="' + i + '" style="width:100%;margin-top:6px">صحّح</button>'
+              : '<button class="btn ghost sm" data-mtry="' + i + '" style="margin-top:8px">جرّب تاني</button>') +
+            '</div>';
+        }).join('') +
+        '<div class="row" style="gap:8px"><a class="btn ghost" href="#/write">تمرين الكتابة</a>' +
+        '<button class="btn ghost" id="clearMist">امسح الدفتر</button></div>';
+      Array.prototype.forEach.call(document.querySelectorAll('[data-mtry]'), function (b) {
+        b.onclick = function () { mistState.open = +b.dataset.mtry; render(); };
+      });
+      Array.prototype.forEach.call(document.querySelectorAll('[data-mok]'), function (b) {
+        b.onclick = function () {
+          const i = +b.dataset.mok;
+          const val = (document.getElementById('mIn' + i).value || '');
+          if (deacc2(val) === deacc2(list[i].correct)) {
+            S.mistakes.splice(i, 1); mistState.open = -1; save(); toast('طلع من الدفتر ✓');
+          } else toast('لسه مش مظبوطة، جرّب تاني');
+          render();
+        };
+      });
+      document.getElementById('clearMist').onclick = function () {
+        if (confirm('هتمسح دفتر الأخطاء كله؟')) { S.mistakes = []; save(); render(); }
+      };
+    };
+    render();
+  }
+
   /* ---------- writing practice ---------- */
   const deacc = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[’']/g, "'").replace(/\s+/g, ' ').trim();
   let writeState = null;
@@ -869,7 +919,7 @@
         <div class="stat"><b>${S.test || '—'}</b><span>مستواك</span></div>
       </div>
       <div class="card">
-        <div class="row between"><h3 style="margin:0">دفتر الأخطاء</h3><span class="small muted">${S.mistakes.length}</span></div>
+        <div class="row between"><h3 style="margin:0"><a href="#/mistakes" style="color:inherit;text-decoration:none">دفتر الأخطاء →</a></h3><span class="small muted">${S.mistakes.length}</span></div>
         ${S.mistakes.length ? S.mistakes.slice(0, 8).map(m => `<div class="vocab"><div class="grow">
             <div class="small">${esc(m.q || '')}</div>
             <div class="small"><span style="color:var(--bad)">${esc(m.mine || '')}</span> → <b>${esc(m.correct || '')}</b></div>

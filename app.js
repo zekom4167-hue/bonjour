@@ -83,7 +83,7 @@
     $('#topRight').innerHTML = '';
     const view = $('#view');
     view.innerHTML = '';
-    const pages = { home, level, lesson, dict, grammar, exams, pron, me, test, review, stories, story, mock, stats, listen, write, mistakes };
+    const pages = { home, level, lesson, dict, grammar, exams, pron, me, test, review, stories, story, mock, stats, listen, write, mistakes, sentences };
     try{ (pages[page] || home)(arg, view); }catch(err){ console.error(err); view.innerHTML='<div class="card"><h3>حصلت مشكلة في الصفحة</h3><p class="small muted">جرّب ترجع للرئيسية.</p><a class="btn" href="#/home">الرئيسية</a></div>'; }
     window.scrollTo(0, 0);
   }
@@ -134,6 +134,10 @@
       <a class="card tap" href="#/write" style="text-decoration:none;color:inherit;text-align:center">
         <div style="font-size:20px">✎</div><b style="font-size:13.5px">تمرين الكتابة</b>
         <div class="small muted">${S.bestWrite ? 'أحسن: ' + S.bestWrite + '/10' : '١٠ كلمات'}</div>
+      </a>
+      <a class="card tap" href="#/sentences" style="text-decoration:none;color:inherit;text-align:center">
+        <div style="font-size:20px">§</div><b style="font-size:13.5px">جُمل كاملة</b>
+        <div class="small muted">${S.bestSent ? 'أحسن: ' + S.bestSent + '/8' : '٨ جُمل'}</div>
       </a>
     </div>
 
@@ -681,6 +685,70 @@
 
 
 
+
+
+  /* ---------- sentence listening ---------- */
+  let sentState = null;
+  function sentences(arg, v) {
+    const pool = [];
+    D.levels.forEach(function (lv) {
+      (lv.lessons || []).forEach(function (les) {
+        ((les.dialogue || {}).lines || []).forEach(function (l) { if (l.a && l.ar) pool.push({ fr: l.fr, ar: l.ar, a: l.a, level: lv.id }); });
+        ((les.grammar || {}).examples || []).forEach(function (e) { if (e.a && e.ar) pool.push({ fr: e.fr, ar: e.ar, a: e.a, level: lv.id }); });
+      });
+    });
+    const pick = function () {
+      const w = pool[Math.floor(Math.random() * pool.length)];
+      const opts = [w];
+      let guard = 0;
+      while (opts.length < 4 && guard++ < 300) {
+        const o = pool[Math.floor(Math.random() * pool.length)];
+        if (o.ar !== w.ar && !opts.some(function (x) { return x.ar === o.ar; })) opts.push(o);
+      }
+      for (let i = opts.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); const t = opts[i]; opts[i] = opts[j]; opts[j] = t; }
+      return { w: w, opts: opts };
+    };
+    if (!sentState || sentState.done) sentState = { i: 0, score: 0, total: 8, round: pick(), answered: null, done: false };
+    const st = sentState;
+    if (st.i >= st.total) {
+      const pct = Math.round(100 * st.score / st.total);
+      S.bestSent = Math.max(S.bestSent || 0, st.score); save();
+      v.innerHTML = '<div class="card" style="text-align:center">' +
+        '<div class="score-ring" style="--p:' + pct + '%"><span>' + st.score + '/' + st.total + '</span></div>' +
+        '<h2>خلصت جلسة الجُمل</h2><p class="small muted">أحسن نتيجة: ' + S.bestSent + ' من ' + st.total + '</p>' +
+        '<div class="row" style="gap:8px"><a class="btn ghost" href="#/home">الرئيسية</a>' +
+        '<button class="btn rouge" id="againSent">جلسة تانية</button></div></div>';
+      document.getElementById('againSent').onclick = function () { sentState = null; sentences(null, v); };
+      return;
+    }
+    const r = st.round;
+    v.innerHTML = '<div class="row between"><span class="pill gold">استماع جُمل كاملة</span>' +
+      '<span class="small muted">' + (st.i + 1) + ' من ' + st.total + ' · ' + st.score + ' صح</span></div>' +
+      '<div class="progress" style="margin:10px 0 16px"><i style="width:' + Math.round(100 * st.i / st.total) + '%"></i></div>' +
+      '<div class="card" style="text-align:center;padding:26px 18px">' +
+      '<div class="small muted">اسمع الجملة واختار معناها</div>' +
+      '<div style="margin:16px 0;display:flex;justify-content:center;align-items:center;gap:10px">' + spk(r.w.a, r.w.fr) + spkSlow(r.w.a, r.w.fr) + '</div>' +
+      (st.answered !== null ? '<div style="direction:ltr;font-size:16px;line-height:1.6">' + esc(r.w.fr) + '</div>' +
+        '<div class="small muted" style="margin-top:6px">' + esc(r.w.ar) + '</div>' : '<div class="small muted">▶ لو محتاج تسمعها تاني</div>') +
+      '</div>' +
+      r.opts.map(function (o, k) {
+        let cls = 'btn ghost';
+        if (st.answered !== null && o.ar === r.w.ar) cls = 'btn';
+        return '<button class="' + cls + '" style="display:block;width:100%;text-align:right;margin-bottom:6px" data-sop="' + k + '">' + esc(o.ar) + '</button>';
+      }).join('') +
+      (st.answered !== null ? '<button class="btn rouge" id="nextSent" style="width:100%;margin-top:6px">التالي</button>' : '');
+    Array.prototype.forEach.call(document.querySelectorAll('[data-sop]'), function (b) {
+      b.onclick = function () {
+        if (st.answered !== null) return;
+        const ok = r.opts[+b.dataset.sop].ar === r.w.ar;
+        st.answered = ok; if (ok) st.score++;
+        S.xp = (S.xp || 0) + (ok ? 1 : 0); save();
+        sentences(null, v);
+      };
+    });
+    const nx = document.getElementById('nextSent');
+    if (nx) nx.onclick = function () { st.i++; st.answered = null; st.round = pick(); sentences(null, v); };
+  }
 
   /* ---------- mistakes drill ---------- */
   const deacc2 = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[’']/g, "'").replace(/\s+/g, ' ').trim();

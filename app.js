@@ -83,7 +83,7 @@
     $('#topRight').innerHTML = '';
     const view = $('#view');
     view.innerHTML = '';
-    const pages = { home, level, lesson, dict, grammar, exams, pron, me, test, review, stories, story, mock, stats, listen, write, mistakes, sentences, cert };
+    const pages = { home, level, lesson, dict, grammar, exams, pron, me, test, review, stories, story, mock, stats, listen, write, mistakes, sentences, cert, plan };
     try{ (pages[page] || home)(arg, view); }catch(err){ console.error(err); view.innerHTML='<div class="card"><h3>حصلت مشكلة في الصفحة</h3><p class="small muted">جرّب ترجع للرئيسية.</p><a class="btn" href="#/home">الرئيسية</a></div>'; }
     window.scrollTo(0, 0);
   }
@@ -138,6 +138,10 @@
       <a class="card tap" href="#/sentences" style="text-decoration:none;color:inherit;text-align:center">
         <div style="font-size:20px">§</div><b style="font-size:13.5px">جُمل كاملة</b>
         <div class="small muted">${S.bestSent ? 'أحسن: ' + S.bestSent + '/8' : '٨ جُمل'}</div>
+      </a>
+      <a class="card tap" href="#/plan" style="text-decoration:none;color:inherit;text-align:center">
+        <div style="font-size:20px">▦</div><b style="font-size:13.5px">خطة ٧ أيام</b>
+        <div class="small muted">درس كل يوم</div>
       </a>
     </div>
 
@@ -687,6 +691,38 @@
 
 
 
+
+
+  /* ---------- 7-day plan ---------- */
+  function plan(arg, v) {
+    const nextLesson = allLessons().find(function (l) { return !S.done[l.id]; }) || allLessons()[0];
+    const lv = D.levels.find(function (l) { return l.id === nextLesson.levelId; }) || D.levels[0];
+    const ls = (lv.lessons || []).filter(function (l) { return !S.done[l.id]; }).slice(0, 7);
+    const story = (D.stories || []).find(function (x) { return x.level === lv.id; });
+    const startOf = function (i) {
+      const d = new Date(); d.setDate(d.getDate() + i);
+      return d.toLocaleDateString('ar-EG', { weekday: 'long', day: 'numeric', month: 'short' });
+    };
+    if (!ls.length) {
+      v.innerHTML = '<h1>خطة ٧ أيام</h1><div class="card"><p>خلصت كل دروس ' + lv.id + ' — مبروك. المستوى اللي بعده مستنيك.</p>' +
+        '<a class="btn ghost" href="#/stats" style="display:block;text-align:center">لوحة تقدمي</a></div>';
+      return;
+    }
+    v.innerHTML = '<h1>خطة ٧ أيام</h1>' +
+      '<p class="small muted">خطة بسيطة على ' + lv.id + ': درس كل يوم + ١٠ بطاقات مراجعة' + (story ? ' + حكاية المستوى' : '') + '.</p>' +
+      ls.map(function (l, i) {
+        return '<a class="card tap" href="#/lesson/' + l.id + '" style="display:block;text-decoration:none;color:inherit">' +
+          '<div class="row between"><span class="pill">يوم ' + (i + 1) + '</span><span class="small muted">' + startOf(i) + '</span></div>' +
+          '<div style="margin-top:6px;font-weight:600">' + esc(l.title_ar) + '</div>' +
+          '<div class="small muted">' + fr(l.title_fr) + ' · درس ' + l.n + '</div>' +
+          '</a>';
+      }).join('') +
+      '<div class="card"><div class="row between"><b>كل يوم كمان</b><span class="small muted">١٠ بطاقات</span></div>' +
+      '<a class="btn ghost" href="#/review" style="display:block;margin-top:8px;text-align:center">افتح المراجعة</a>' +
+      (story ? '<a class="btn ghost" href="#/story/' + story.id + '" style="display:block;margin-top:8px;text-align:center">حكاية ' + lv.id + ': ' + esc(story.title_ar) + '</a>' : '') +
+      '</div>' +
+      '<div class="small muted">الخطة بتتحدّث لوحدها: اللي تخلصه بيطلع من القايمة، وبياخد مكانه الدرس اللي بعده.</div>';
+  }
 
   /* ---------- level certificate ---------- */
   function cert(arg, v) {

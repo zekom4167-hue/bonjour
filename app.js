@@ -5,7 +5,7 @@
   const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
   const LS = 'bonjour_state_v1';
 
-  const blank = () => ({ done: {}, xp: 0, streak: { d: '', n: 0 }, mistakes: [], saved: [], level: null, dark: false, last: null, test: null, cards: {} });
+  const blank = () => ({ done: {}, xp: 0, streak: { d: '', n: 0 }, mistakes: [], saved: [], level: null, dark: false, last: null, test: null, cards: {}, today: { d: '', lessons: 0, cards: 0 }, goal: 20 });
   let S;
   try { S = Object.assign(blank(), JSON.parse(localStorage.getItem(LS) || '{}')); } catch (e) { S = blank(); }
   const save = () => { try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) {} };
@@ -51,6 +51,12 @@
     return { done, total: lvl.lessons.length, pct: Math.round(100 * done / Math.max(1, lvl.lessons.length)) };
   };
   const totalDone = () => allLessons().filter(l => S.done[l.id]).length;
+  const todayStr2 = () => new Date().toLocaleDateString('en-CA');
+  function today() {
+    if (!S.today || S.today.d !== todayStr2()) S.today = { d: todayStr2(), lessons: 0, cards: 0 };
+    return S.today;
+  }
+  const goalLeft = () => Math.max(0, (S.goal || 20) - (today().cards + today().lessons * 5));
   function bumpStreak() {
     const t = todayStr();
     if (S.streak.d === t) return;
@@ -91,6 +97,7 @@
       <div class="row" style="margin-top:14px;gap:8px">
         <div class="pill" style="background:rgba(255,255,255,.10);border-color:rgba(255,255,255,.18);color:#fff">${done} من ${total} درس</div>
         <div class="pill" style="background:rgba(255,255,255,.10);border-color:rgba(255,255,255,.18);color:#fff">${S.streak.n || 0} يوم متواصل</div>
+        <div class="pill" style="background:rgba(255,255,255,.10);border-color:rgba(255,255,255,.18);color:#fff">هدف النهاردة: ${Math.min(100, Math.round(100 * (today().cards + today().lessons * 5) / (S.goal || 20)))}%</div>
       </div>
       <a class="pill" href="${D.app.apk}" style="margin-top:12px;background:rgba(255,255,255,.10);border-color:rgba(255,255,255,.22);color:#fff;text-decoration:none">تحميل نسخة أندرويد (APK) ↓</a>
     </div>
@@ -317,7 +324,7 @@
     const pct = Math.round(100 * ok / exs.length);
     const prev = S.done[L.id] || 0;
     S.done[L.id] = Math.max(prev, pct / 100);
-    S.xp += ok * 5; bumpStreak(); S.last = L.id; save();
+    S.xp += ok * 5; bumpStreak(); today().lessons++; S.last = L.id; save();
     const nextL = allLessons().find(x => x.id !== L.id && !S.done[x.id]);
     el.innerHTML = `<div class="card" style="text-align:center">
       <div class="score-ring" style="--p:${pct}%"><span>${pct}%</span></div>
@@ -497,7 +504,7 @@
         const good = b.dataset.grade === '1';
         const k = ckey(w), prev = S.cards[k] || { b: 0 };
         const box = good ? Math.min(prev.b + 1, STEPS.length - 1) : 0;
-        S.cards[k] = { b: box, due: Date.now() + (good ? STEPS[box] * DAY : 10 * 60000) };
+        S.cards[k] = { b: box, due: Date.now() + (good ? STEPS[box] * DAY : 10 * 60000) }; today().cards++;
         S.xp = (S.xp || 0) + (good ? 2 : 0);
         reviewState.results.push(good); reviewState.i++; reviewState.shown = false;
         save(); review(null, v);
@@ -663,7 +670,11 @@
     const bar = function (pct, color) {
       return '<div class="progress" style="margin:6px 0 0"><i style="width:' + pct + '%;' + (color ? 'background:' + color : '') + '"></i></div>';
     };
+    const td = today();
     v.innerHTML = '<h1>تقدمي</h1>' +
+      '<div class="card"><div class="row between"><h3 style="margin:0">هدف النهاردة</h3><span class="small muted">' + td.cards + ' بطاقة · ' + td.lessons + ' درس</span></div>' +
+      '<div class="progress" style="margin-top:8px"><i style="width:' + Math.min(100, Math.round(100 * (td.cards + td.lessons * 5) / (S.goal || 20))) + '%"></i></div>' +
+      '<div class="small muted" style="margin-top:6px">الهدف: ' + (S.goal || 20) + ' · فاضل ' + goalLeft() + '</div></div>' +
       '<div class="card" style="display:flex;justify-content:space-between;text-align:center">' +
       '<div class="stat"><b>' + S.xp + '</b><span>نقطة</span></div>' +
       '<div class="stat"><b>' + (S.streak.n || 0) + '</b><span>يوم متواصل</span></div>' +
@@ -704,7 +715,7 @@
     const done = totalDone(), total = allLessons().length;
     v.innerHTML = `<h1>أنا</h1>
       <a class="card tap" href="#/stats" style="display:block;text-decoration:none;color:inherit">
-        <div class="row between"><b>لوحة تقدمي</b><span class="small muted">جديد في 1.4 →</span></div>
+        <div class="row between"><b>لوحة تقدمي</b><span class="small muted">التفاصيل →</span></div>
         <div class="small muted" style="margin-top:4px">المنهج والكلمات والامتحانات وأصعب الكلمات عندك</div>
       </a>
       <div class="grid2" style="margin:10px 0 14px">
@@ -721,6 +732,13 @@
           </div></div>`).join('') : '<div class="small muted">مفيش أخطاء محفوظة. لسه بدري.</div>'}
       </div>
       <div class="card">
+        <div class="row between"><span>هدف النهاردة</span><span class="small muted">${today().cards} بطاقة · ${today().lessons} درس</span></div>
+        <div class="row" style="gap:6px;margin-top:8px">
+          ${[10, 20, 40].map(g => `<button class="btn sm ${(S.goal || 20) === g ? 'rouge' : 'ghost'}" data-goal="${g}">${g}</button>`).join('')}
+        </div>
+        <div class="small muted" style="margin-top:6px">كل درس = ٥ بطاقات. الهدف اليومي هو اللي بيحافظ على السلسلة.</div>
+      </div>
+      <div class="card">
         <div class="row between"><span>الوضع الليلي</span>
           <button class="btn sm ${S.dark ? 'rouge' : 'ghost'}" id="dark">${S.dark ? 'مفعّل' : 'مقفول'}</button></div>
         <div class="row between" style="margin-top:10px"><span>تصفير التقدّم</span>
@@ -733,6 +751,9 @@
         <p class="small muted">الإصدار ${D.app.version} · ${esc(D.app.date)}</p>
         <a class="btn ghost sm" href="${D.app.apk}" style="margin-top:8px">تحميل APK (أندرويد)</a>
       </div>`;
+    Array.prototype.forEach.call(document.querySelectorAll('[data-goal]'), (b) => {
+      b.onclick = () => { S.goal = +b.dataset.goal; save(); me(null, v); };
+    });
     $('#dark').onclick = () => { S.dark = !S.dark; save(); document.body.classList.toggle('dark', S.dark); me(null, v); };
     $('#reset').onclick = () => { if (confirm('هتمسح كل التقدّم؟')) { S = blank(); save(); document.body.classList.remove('dark'); me(null, v); } };
   }

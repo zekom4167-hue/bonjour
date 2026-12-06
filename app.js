@@ -83,7 +83,7 @@
     $('#topRight').innerHTML = '';
     const view = $('#view');
     view.innerHTML = '';
-    const pages = { home, level, lesson, dict, grammar, exams, pron, me, test, review, stories, story, mock, stats, listen, write, mistakes, sentences };
+    const pages = { home, level, lesson, dict, grammar, exams, pron, me, test, review, stories, story, mock, stats, listen, write, mistakes, sentences, cert };
     try{ (pages[page] || home)(arg, view); }catch(err){ console.error(err); view.innerHTML='<div class="card"><h3>حصلت مشكلة في الصفحة</h3><p class="small muted">جرّب ترجع للرئيسية.</p><a class="btn" href="#/home">الرئيسية</a></div>'; }
     window.scrollTo(0, 0);
   }
@@ -687,6 +687,48 @@
 
 
 
+
+  /* ---------- level certificate ---------- */
+  function cert(arg, v) {
+    const lv = D.levels.find(function (l) { return l.id === arg; }) || D.levels[0];
+    const ls = lv.lessons || [];
+    const dn = ls.filter(function (x) { return S.done[x.id]; }).length;
+    const pct = Math.round(100 * dn / Math.max(1, ls.length));
+    if (dn < ls.length) {
+      v.innerHTML = '<h1>شهادة ' + lv.id + '</h1><div class="card">' +
+        '<p>لسه فاضل ' + (ls.length - dn) + ' درس في ' + lv.id + ' (' + esc(lv.name_ar) + ').</p>' +
+        '<div class="progress" style="margin:8px 0"><i style="width:' + pct + '%"></i></div>' +
+        '<div class="small muted">' + dn + ' من ' + ls.length + ' درس</div>' +
+        '<a class="btn ghost" href="#/level/' + lv.id + '" style="display:block;margin-top:12px;text-align:center">كمّل المستوى</a></div>';
+      return;
+    }
+    const name = S.name || 'محمد ماجد';
+    const date = new Date().toLocaleDateString('ar-EG', { year: 'numeric', month: 'long', day: 'numeric' });
+    v.innerHTML = '<h1>شهادة ' + lv.id + '</h1>' +
+      '<div class="card" style="text-align:center;padding:26px 18px;border:2px solid var(--ink)">' +
+      '<div class="small muted">Bonjour · Cours de français</div>' +
+      '<div style="font-family:var(--serif);font-size:22px;margin:10px 0 4px">شهادة إتمام</div>' +
+      '<div style="font-size:19px;font-weight:700;margin-top:10px">' + esc(name) + '</div>' +
+      '<div class="small muted" style="margin-top:6px">أتمّ مستوى ' + lv.id + ' — ' + esc(lv.name_ar) + ' (' + esc(lv.cefr || '') + ')</div>' +
+      '<div class="small muted" style="margin-top:2px">' + ls.length + ' درس مكتملة</div>' +
+      '<div class="small muted" style="margin-top:10px">' + esc(date) + '</div>' +
+      '<div style="font-family:var(--serif);font-size:26px;margin-top:14px">Bonjour</div>' +
+      '</div>' +
+      '<input class="txt" id="certName" placeholder="اسمك على الشهادة" value="' + esc(name) + '" style="margin-bottom:8px">' +
+      '<div class="row" style="gap:8px">' +
+      '<button class="btn rouge" id="certSave" style="flex:1">احفظ الاسم</button>' +
+      '<button class="btn ghost" id="certShare" style="flex:1">شارك</button></div>' +
+      '<div class="small muted" style="margin-top:10px">الشهادة دي جوه التطبيق وبتتولد من تقدمك الحقيقي. مش شهادة رسمية — الشهادات الرسمية من DELF/DALF.</div>';
+    document.getElementById('certSave').onclick = function () {
+      S.name = (document.getElementById('certName').value || '').trim().slice(0, 40); save(); toast('اتحفظ'); cert(lv.id, v);
+    };
+    document.getElementById('certShare').onclick = function () {
+      const txt = 'خلصت مستوى ' + lv.id + ' (' + lv.name_ar + ') في كورس بونجور للفرنساوي 🇫🇷\n' + location.origin + location.pathname;
+      if (navigator.share) navigator.share({ text: txt }).catch(function () {});
+      else { navigator.clipboard.writeText(txt).then(function () { toast('اتنسخ'); }).catch(function () { toast(txt); }); }
+    };
+  }
+
   /* ---------- sentence listening ---------- */
   let sentState = null;
   function sentences(arg, v) {
@@ -947,7 +989,7 @@
       D.levels.map(function (l) {
         const ls = l.lessons || [];
         const dn = ls.filter(function (x) { return S.done[x.id]; }).length;
-        return '<div style="margin-top:12px"><div class="row between"><span class="small">' + l.id + ' · ' + esc(l.name_ar) + '</span>' +
+        return '<div style="margin-top:12px"><div class="row between"><span class="small"><a href="#/cert/' + l.id + '" style="color:inherit">' + l.id + ' · ' + esc(l.name_ar) + (dn === ls.length && ls.length ? ' · شهادة' : '') + '</a></span>' +
           '<span class="small muted">' + dn + '/' + ls.length + '</span></div>' + bar(Math.round(100 * dn / Math.max(1, ls.length)), l.color) + '</div>';
       }).join('') + '</div>' +
       '<div class="card"><div class="row between"><h3 style="margin:0">الكلمات</h3><span class="small muted">' + learned + ' من ' + words + '</span></div>' +

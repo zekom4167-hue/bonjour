@@ -71,7 +71,7 @@
     $('#topRight').innerHTML = '';
     const view = $('#view');
     view.innerHTML = '';
-    const pages = { home, level, lesson, dict, grammar, exams, pron, me, test, review, stories, story, mock };
+    const pages = { home, level, lesson, dict, grammar, exams, pron, me, test, review, stories, story, mock, stats };
     try{ (pages[page] || home)(arg, view); }catch(err){ console.error(err); view.innerHTML='<div class="card"><h3>حصلت مشكلة في الصفحة</h3><p class="small muted">جرّب ترجع للرئيسية.</p><a class="btn" href="#/home">الرئيسية</a></div>'; }
     window.scrollTo(0, 0);
   }
@@ -642,10 +642,71 @@
     document.getElementById('skipMock').onclick = function () { nextQ(false); };
   }
 
+
+  /* ---------- progress dashboard ---------- */
+  function stats(arg, v) {
+    const done = totalDone(), total = allLessons().length;
+    const d = dueList();
+    const learned = d.learned, words = d.total;
+    const boxes = [0, 0, 0, 0, 0, 0];
+    Object.keys(S.cards || {}).forEach(function (k) { const b = (S.cards[k] || {}).b || 0; boxes[Math.max(0, Math.min(5, b))]++; });
+    const weak = [];
+    Object.keys(S.cards || {}).forEach(function (k) {
+      const c = S.cards[k] || {};
+      if ((c.b || 0) === 0) {
+        const parts = k.split('|');
+        const les = allLessons().find(function (l) { return l.id === parts[0]; });
+        const w = les && (les.vocab || []).find(function (x) { return x.fr === parts[1]; });
+        if (w && les) weak.push({ fr: w.fr, ar: w.ar, a: w.a, level: les.levelId });
+      }
+    });
+    const bar = function (pct, color) {
+      return '<div class="progress" style="margin:6px 0 0"><i style="width:' + pct + '%;' + (color ? 'background:' + color : '') + '"></i></div>';
+    };
+    v.innerHTML = '<h1>تقدمي</h1>' +
+      '<div class="card" style="display:flex;justify-content:space-between;text-align:center">' +
+      '<div class="stat"><b>' + S.xp + '</b><span>نقطة</span></div>' +
+      '<div class="stat"><b>' + (S.streak.n || 0) + '</b><span>يوم متواصل</span></div>' +
+      '<div class="stat"><b>' + learned + '</b><span>كلمة محفوظة</span></div>' +
+      '<div class="stat"><b>' + done + '</b><span>درس مخلص</span></div></div>' +
+      '<div class="card"><div class="row between"><h3 style="margin:0">المنهج</h3><span class="small muted">' + done + ' من ' + total + ' درس</span></div>' +
+      bar(Math.round(100 * done / total)) +
+      D.levels.map(function (l) {
+        const ls = l.lessons || [];
+        const dn = ls.filter(function (x) { return S.done[x.id]; }).length;
+        return '<div style="margin-top:12px"><div class="row between"><span class="small">' + l.id + ' · ' + esc(l.name_ar) + '</span>' +
+          '<span class="small muted">' + dn + '/' + ls.length + '</span></div>' + bar(Math.round(100 * dn / Math.max(1, ls.length)), l.color) + '</div>';
+      }).join('') + '</div>' +
+      '<div class="card"><div class="row between"><h3 style="margin:0">الكلمات</h3><span class="small muted">' + learned + ' من ' + words + '</span></div>' +
+      bar(Math.round(100 * learned / Math.max(1, words))) +
+      '<div style="margin-top:12px">' + boxes.map(function (n, i) {
+        const labels = ['لسه بتتعلم', 'بعد يوم', 'بعد ٣ أيام', 'بعد أسبوع', 'بعد ١٦ يوم', 'ماستر'];
+        return '<div class="row between" style="margin-top:6px"><span class="small">' + labels[i] + '</span><span class="small muted">' + n + '</span></div>' +
+          '<div class="progress" style="margin-top:4px"><i style="width:' + Math.round(100 * n / Math.max(1, learned)) + '%"></i></div>';
+      }).join('') + '</div>' +
+      '<a class="btn ghost" href="#/review" style="display:block;margin-top:12px;text-align:center">راجع النهاردة (' + (d.due.length + Math.min(d.fresh.length, 10)) + ')</a></div>' +
+      ((S.mockBest && Object.keys(S.mockBest).length) ? '<div class="card"><h3 style="margin:0 0 8px">امتحانات تجريبية</h3>' +
+        Object.keys(S.mockBest).sort().map(function (k) {
+          return '<div class="row between" style="margin-top:6px"><span class="small">' + k + '</span><span class="small muted">' + S.mockBest[k] + '%</span></div>' +
+            '<div class="progress" style="margin-top:4px"><i style="width:' + S.mockBest[k] + '%"></i></div>';
+        }).join('') + '</div>' : '') +
+      (weak.length ? '<div class="card"><div class="row between"><h3 style="margin:0">أصعب الكلمات عندك</h3><span class="small muted">' + weak.length + '</span></div>' +
+        weak.slice(0, 12).map(function (w) {
+          return '<div class="row between" style="margin-top:10px"><div><div style="direction:ltr;text-align:left;font-weight:600">' + esc(w.fr) + '</div>' +
+            '<div class="small muted">' + esc(w.ar) + '</div></div>' + spk(w.a, w.fr) + '</div>';
+        }).join('') +
+        (weak.length > 12 ? '<div class="small muted" style="margin-top:8px">و' + (weak.length - 12) + ' كلمة كمان في المراجعة</div>' : '') +
+        '<a class="btn ghost" href="#/review" style="display:block;margin-top:10px;text-align:center">راجعهم</a></div>' : '');
+  }
+
   /* ---------- me ---------- */
   function me(arg, v) {
     const done = totalDone(), total = allLessons().length;
     v.innerHTML = `<h1>أنا</h1>
+      <a class="card tap" href="#/stats" style="display:block;text-decoration:none;color:inherit">
+        <div class="row between"><b>لوحة تقدمي</b><span class="small muted">جديد في 1.4 →</span></div>
+        <div class="small muted" style="margin-top:4px">المنهج والكلمات والامتحانات وأصعب الكلمات عندك</div>
+      </a>
       <div class="grid2" style="margin:10px 0 14px">
         <div class="stat"><b>${done}</b><span>درس خلصته</span></div>
         <div class="stat"><b>${S.streak.n || 0}</b><span>يوم متواصل</span></div>

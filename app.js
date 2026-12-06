@@ -83,7 +83,7 @@
     $('#topRight').innerHTML = '';
     const view = $('#view');
     view.innerHTML = '';
-    const pages = { home, level, lesson, dict, grammar, exams, pron, me, test, review, stories, story, mock, stats, listen };
+    const pages = { home, level, lesson, dict, grammar, exams, pron, me, test, review, stories, story, mock, stats, listen, write };
     try{ (pages[page] || home)(arg, view); }catch(err){ console.error(err); view.innerHTML='<div class="card"><h3>حصلت مشكلة في الصفحة</h3><p class="small muted">جرّب ترجع للرئيسية.</p><a class="btn" href="#/home">الرئيسية</a></div>'; }
     window.scrollTo(0, 0);
   }
@@ -126,10 +126,16 @@
       <div class="small muted">قصة لكل مستوى، بالصوت والترجمة وأسئلة فهم</div>
     </a>
 
-    <a class="card tap" href="#/listen" style="display:block;text-decoration:none;color:inherit;margin-bottom:12px">
-      <div class="row between"><b>لعبة الاستماع</b><span class="small muted">جديد في 1.7</span></div>
-      <div class="small muted" style="margin-top:4px">تسمع كلمة وتختار معناها · ١٠ في الجولة${S.bestListen ? ' · أحسن نتيجة: ' + S.bestListen + '/10' : ''}</div>
-    </a>
+    <div class="grid2" style="margin-bottom:12px">
+      <a class="card tap" href="#/listen" style="text-decoration:none;color:inherit;text-align:center">
+        <div style="font-size:20px">♪</div><b style="font-size:13.5px">لعبة الاستماع</b>
+        <div class="small muted">${S.bestListen ? 'أحسن: ' + S.bestListen + '/10' : '١٠ كلمات'}</div>
+      </a>
+      <a class="card tap" href="#/write" style="text-decoration:none;color:inherit;text-align:center">
+        <div style="font-size:20px">✎</div><b style="font-size:13.5px">تمرين الكتابة</b>
+        <div class="small muted">${S.bestWrite ? 'أحسن: ' + S.bestWrite + '/10' : '١٠ كلمات'}</div>
+      </a>
+    </div>
 
     <div class="grid2" style="margin-bottom:14px">
       <a class="card tap" href="#/test" style="text-decoration:none;color:inherit;text-align:center">
@@ -673,6 +679,59 @@
   }
 
 
+
+
+  /* ---------- writing practice ---------- */
+  const deacc = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[’']/g, "'").replace(/\s+/g, ' ').trim();
+  let writeState = null;
+  function write(arg, v) {
+    const all = allLessons().flatMap(function (l) { return (l.vocab || []).map(function (w) { return Object.assign({ level: l.levelId, lesson: l.id }, w); }); });
+    const pick = function () { return all[Math.floor(Math.random() * all.length)]; };
+    if (!writeState || writeState.done) writeState = { i: 0, score: 0, total: 10, cur: pick(), checked: null, mine: '', done: false };
+    const st = writeState;
+    if (st.i >= st.total) {
+      const pct = Math.round(100 * st.score / st.total);
+      S.bestWrite = Math.max(S.bestWrite || 0, st.score); save();
+      v.innerHTML = '<div class="card" style="text-align:center">' +
+        '<div class="score-ring" style="--p:' + pct + '%"><span>' + st.score + '/' + st.total + '</span></div>' +
+        '<h2>خلصت تمرين الكتابة</h2><p class="small muted">أحسن نتيجة: ' + S.bestWrite + ' من ' + st.total + '</p>' +
+        '<div class="row" style="gap:8px"><a class="btn ghost" href="#/me">دفتر الأخطاء</a>' +
+        '<button class="btn rouge" id="againWrite">تمرين تاني</button></div></div>';
+      document.getElementById('againWrite').onclick = function () { writeState = null; write(null, v); };
+      return;
+    }
+    const w = st.cur;
+    v.innerHTML = '<div class="row between"><span class="pill gold">تمرين الكتابة</span>' +
+      '<span class="small muted">' + (st.i + 1) + ' من ' + st.total + ' · ' + st.score + ' صح</span></div>' +
+      '<div class="progress" style="margin:10px 0 16px"><i style="width:' + Math.round(100 * st.i / st.total) + '%"></i></div>' +
+      '<div class="card" style="text-align:center;padding:24px 18px">' +
+      '<div class="small muted">اكتب الكلمة بالفرنساوي</div>' +
+      '<div style="font-size:20px;margin-top:10px;font-weight:600">' + esc(w.ar) + '</div>' +
+      '<div style="margin-top:10px;display:flex;justify-content:center;gap:10px">' + spk(w.a, w.fr) + spkSlow(w.a, w.fr) + '</div>' +
+      '<div class="small muted" style="margin-top:6px">' + esc(w.pos || '') + ' · ' + w.level + '</div></div>' +
+      '<input class="txt" id="wIn" placeholder="اكتب هنا…" style="direction:ltr;text-align:left" value="' + esc(st.mine || '') + '" ' + (st.checked !== null ? 'disabled' : '') + '>' +
+      (st.checked === null
+        ? '<button class="btn rouge" id="wCheck" style="width:100%;margin-top:8px">صحّح</button>'
+        : '<div class="card" style="margin-top:8px;text-align:center">' +
+            (st.checked ? '<div style="color:#7A9E7E;font-weight:600">صح ✓</div>' : '<div style="color:var(--bad);font-weight:600">غلط</div>') +
+            '<div style="direction:ltr;font-family:var(--serif);font-size:22px;margin-top:6px">' + esc(w.fr) + '</div>' +
+            (w.ex_fr ? '<div class="small muted" style="margin-top:6px;direction:ltr">' + esc(w.ex_fr) + '</div><div class="small muted">' + esc(w.ex_ar || '') + '</div>' : '') +
+          '</div>' +
+          '<button class="btn rouge" id="wNext" style="width:100%;margin-top:8px">التالي</button>');
+    const inp = document.getElementById('wIn');
+    if (inp && st.checked === null) inp.oninput = function () { st.mine = inp.value; };
+    const ck = document.getElementById('wCheck');
+    if (ck) ck.onclick = function () {
+      const mine = (document.getElementById('wIn').value || '');
+      const ok = deacc(mine) === deacc(w.fr);
+      st.checked = ok; st.mine = mine;
+      if (ok) st.score++;
+      else { S.mistakes = S.mistakes || []; S.mistakes.unshift({ q: w.ar, mine: mine, correct: w.fr }); S.mistakes = S.mistakes.slice(0, 60); }
+      save(); write(null, v);
+    };
+    const nx = document.getElementById('wNext');
+    if (nx) nx.onclick = function () { st.i++; st.checked = null; st.mine = ''; st.cur = pick(); write(null, v); };
+  }
 
   /* ---------- listening game ---------- */
   let listenState = null;

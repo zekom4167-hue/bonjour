@@ -101,7 +101,7 @@
     </a>
 
     <a class="card tap" href="#/review" style="display:block;text-decoration:none;color:inherit">
-      <div class="row between"><span class="pill gold">مراجعة النهاردة</span><span class="small muted">${(() => { const d = dueList(); return d.due.length + Math.min(d.fresh.length, 10); })()} بطاقة</span></div>
+      <div class="row between"><span class="pill gold">مراجعة النهاردة</span><span class="small muted">${(() => { const d = dueList(); const n = d.due.length + Math.min(d.fresh.length, 10); return n === 0 ? 'خلصت' : (n === 1 ? 'بطاقة واحدة' : (n === 2 ? 'بطاقتين' : (n <= 10 ? n + ' بطاقات' : n + ' بطاقة'))); })()}</span></div>
       <div style="margin-top:6px;font-weight:600">بطاقات الكلمات اللي اتعلمتها</div>
       <div class="small muted">اللي مش عارفها بترجع تاني بعد شوية</div>
     </a>

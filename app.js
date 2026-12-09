@@ -5,7 +5,7 @@
   const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
   const LS = 'bonjour_state_v1';
 
-  const blank = () => ({ done: {}, xp: 0, streak: { d: '', n: 0 }, mistakes: [], saved: [], level: null, dark: false, last: null, test: null, cards: {}, today: { d: '', lessons: 0, cards: 0 }, goal: 20 });
+  const blank = () => ({ done: {}, xp: 0, streak: { d: '', n: 0 }, mistakes: [], saved: [], level: null, dark: false, last: null, test: null, cards: {}, today: { d: '', lessons: 0, cards: 0 }, goal: 20, offline: {}, quiz: {} });
   let S;
   try { S = Object.assign(blank(), JSON.parse(localStorage.getItem(LS) || '{}')); } catch (e) { S = blank(); }
   const save = () => { try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) {} };
@@ -92,7 +92,7 @@
     $('#topRight').innerHTML = '';
     const view = $('#view');
     view.innerHTML = '';
-    const pages = { home, level, lesson, dict, grammar, exams, pron, me, test, review, stories, story, mock, stats, listen, write, mistakes, sentences, cert, plan, week };
+    const pages = { home, level, lesson, dict, grammar, exams, pron, me, test, review, stories, story, mock, stats, listen, write, mistakes, sentences, cert, plan, week, quiz };
     try{ (pages[page] || home)(arg, view); }catch(err){ console.error(err); view.innerHTML='<div class="card"><h3>حصلت مشكلة في الصفحة</h3><p class="small muted">جرّب ترجع للرئيسية.</p><a class="btn" href="#/home">الرئيسية</a></div>'; }
     window.scrollTo(0, 0);
   }
@@ -115,6 +115,18 @@
         <div class="pill" style="background:rgba(255,255,255,.10);border-color:rgba(255,255,255,.18);color:#fff">هدف النهاردة: <span dir="ltr">${Math.min(100, Math.round(100 * (today().cards + today().lessons * 5) / (S.goal || 20)))}%</span></div>
       </div>
       <a class="pill" href="${D.app.apk}" style="margin-top:12px;background:rgba(255,255,255,.10);border-color:rgba(255,255,255,.22);color:#fff;text-decoration:none">تحميل نسخة أندرويد (APK) ↓</a>
+    </div>
+
+    <div class="card">
+      <div class="row between"><b>تقدمك في المستويات</b><a class="small muted" href="#/stats" style="color:inherit;text-decoration:none">التفاصيل →</a></div>
+      ${D.levels.map(function (l) {
+        const ls = l.lessons || []; const dn = ls.filter(function (x) { return S.done[x.id]; }).length;
+        const pc = Math.round(100 * dn / Math.max(1, ls.length));
+        return '<a href="#/level/' + l.id + '" style="display:block;text-decoration:none;color:inherit;margin-top:10px">' +
+          '<div class="row between"><span class="small">' + l.id + ' · ' + esc(l.name_ar) + '</span><span class="small muted">' + dn + '/' + ls.length + '</span></div>' +
+          '<div class="progress" style="margin-top:4px"><i style="width:' + pc + '%;background:' + (l.color || 'var(--rouge)') + '"></i></div></a>';
+      }).join('')}
+      <div class="small muted" style="margin-top:10px">كلمات مستحقة للمراجعة النهاردة: ${dueList().due.length} · محفوظة عندك: ${dueList().learned}</div>
     </div>
 
     <a class="card tap" href="#/lesson/${next.id}" style="display:block;text-decoration:none;color:inherit">
@@ -235,8 +247,14 @@
       <h1 style="margin:2px 0 2px">${esc(L.title_ar)}</h1>
       <div class="muted">${fr(L.title_fr)}</div>
       <div class="chip-row">${(L.goals || []).map(g => `<span class="chip">${esc(g)}</span>`).join('')}</div>
+      <div class="row" style="gap:8px;margin:6px 0 2px">
+        <button class="pill" id="dlLesson" style="font-size:12px">${(S.offline || {})[L.id] ? 'متاح أوفلاين ✓' : '⤓ نزّل الدرس للأوفلاين'}</button>
+        ${S.quiz && S.quiz[L.id] ? `<span class="pill" style="font-size:12px">اختبار الدرس: ${S.quiz[L.id]}%</span>` : ''}
+      </div>
       <div class="tabs">${tabs.map(([k, t]) => `<button data-tab="${k}" class="${lessonState.tab === k ? 'on' : ''}">${t}</button>`).join('')}</div>
       <div id="lessonBody"></div>`;
+    const dl = document.getElementById('dlLesson');
+    if (dl) dl.onclick = function () { downloadLesson(L, dl); };
     $$('.tabs button', v).forEach(b => b.onclick = () => {
       lessonState.tab = b.dataset.tab;
       $$('.tabs button', v).forEach(x => x.classList.toggle('on', x === b));
@@ -286,7 +304,8 @@
       renderExercises(L, el);
     } else {
       el.innerHTML = `<div class="card">${(L.tips || []).map(x => `<p>• ${esc(x)}</p>`).join('') || '<p class="muted">مفيش ملاحظات إضافية.</p>'}</div>
-        ${S.done[L.id] ? `<div class="feedback ok">خلصت الدرس ده بنتيجة ${Math.round(S.done[L.id] * 100)}%</div>` : ''}`;
+        ${S.done[L.id] ? `<div class="feedback ok">خلصت الدرس ده بنتيجة ${Math.round(S.done[L.id] * 100)}%</div>` : ''}
+        <a class="btn rouge" href="#/quiz/${L.id}" style="display:block;text-align:center">اختبار قصير على الدرس (٥ أسئلة)</a>`;
     }
   }
 
@@ -703,6 +722,100 @@
 
 
 
+
+  /* ---------- offline download ---------- */
+  function lessonAudioUrls(L) {
+    const urls = [];
+    (L.vocab || []).forEach(function (w) { if (w.a) urls.push('audio/' + w.a + '.mp3'); });
+    (((L.grammar || {}).examples) || []).forEach(function (e) { if (e.a) urls.push('audio/' + e.a + '.mp3'); });
+    (((L.dialogue || {}).lines) || []).forEach(function (l) { if (l.a) urls.push('audio/' + l.a + '.mp3'); });
+    (L.exercises || []).forEach(function (e) { if (e.a) urls.push('audio/' + e.a + '.mp3'); });
+    return Array.from(new Set(urls));
+  }
+  function downloadLesson(L, btn) {
+    if (!('caches' in window)) { toast('التحميل مش متاح في المتصفح ده'); return; }
+    const urls = lessonAudioUrls(L).concat(['data.js', 'app.js', 'style.css', 'index.html']);
+    btn.textContent = 'بنزّل… ٠/' + urls.length;
+    caches.open('bonjour-media').then(function (c) {
+      let done = 0;
+      const step = function (u) {
+        return c.add(u).catch(function () {}).then(function () {
+          done++;
+          if (done % 5 === 0 || done === urls.length) btn.textContent = 'بنزّل… ' + done + '/' + urls.length;
+        });
+      };
+      return urls.reduce(function (p, u) { return p.then(function () { return step(u); }); }, Promise.resolve());
+    }).then(function () {
+      S.offline = S.offline || {};
+      S.offline[L.id] = lessonAudioUrls(L).length;
+      save();
+      btn.textContent = 'متاح أوفلاين ✓';
+      toast('الدرس اتحمّل — هيفتح من غير نت');
+    }).catch(function () { btn.textContent = '⤓ جرّب تاني'; });
+  }
+
+  /* ---------- lesson quiz ---------- */
+  let quizState = null;
+  function quiz(arg, v) {
+    const L = lessonById(String(arg || '').split('/')[0]);
+    if (!L) { home(null, v); return; }
+    const all = allLessons().flatMap(function (l) { return l.vocab || []; });
+    if (!quizState || quizState.lesson !== L.id) {
+      const pool = (L.vocab || []).slice(0, 5).map(function (w) {
+        const opts = [w.ar];
+        let guard = 0;
+        while (opts.length < 4 && guard++ < 200) {
+          const o = all[Math.floor(Math.random() * all.length)];
+          if (o && opts.indexOf(o.ar) < 0) opts.push(o.ar);
+        }
+        for (let i = opts.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); const t = opts[i]; opts[i] = opts[j]; opts[j] = t; }
+        return { fr: w.fr, a: w.a, ar: w.ar, opts: opts };
+      });
+      quizState = { lesson: L.id, qs: pool, i: 0, score: 0, pick: null, done: false, wrong: [] };
+    }
+    const st = quizState;
+    if (!st.qs.length) { v.innerHTML = '<div class="card">الدرس ده مفيهوش كلمات كفاية للاختبار.</div>'; return; }
+    if (st.done) {
+      const pct = Math.round(100 * st.score / st.qs.length);
+      S.quiz = S.quiz || {}; S.quiz[L.id] = Math.max(S.quiz[L.id] || 0, pct); save();
+      v.innerHTML = '<div class="card" style="text-align:center">' +
+        '<div class="score-ring" style="--p:' + pct + '%"><span>' + st.score + '/' + st.qs.length + '</span></div>' +
+        '<h2>نتيجة اختبار الدرس</h2><p class="small muted">' + esc(L.title_ar) + ' · ' + pct + '%</p></div>' +
+        (st.wrong.length ? '<div class="card"><b>راجع دول</b>' + st.wrong.map(function (w) {
+          return '<div class="row between" style="margin-top:8px"><div><div style="direction:ltr;text-align:left;font-weight:600">' + esc(w.fr) + '</div><div class="small muted">' + esc(w.ar) + '</div></div>' + spk(w.a, w.fr) + '</div>';
+        }).join('') + '</div>' : '<div class="card"><p>كل الإجابات صح.</p></div>') +
+        '<div class="row" style="gap:8px"><a class="btn ghost" href="#/lesson/' + L.id + '/tips">رجوع للدرس</a>' +
+        '<button class="btn rouge" id="againQuiz">جرّب تاني</button></div>';
+      document.getElementById('againQuiz').onclick = function () { quizState = null; quiz(L.id, v); };
+      return;
+    }
+    const q = st.qs[st.i];
+    v.innerHTML = '<div class="row between"><span class="pill gold">اختبار الدرس</span>' +
+      '<span class="small muted">' + (st.i + 1) + ' من ' + st.qs.length + '</span></div>' +
+      '<div class="progress" style="margin:10px 0 14px"><i style="width:' + Math.round(100 * st.i / st.qs.length) + '%"></i></div>' +
+      '<div class="card" style="text-align:center;padding:22px 16px">' +
+      '<div class="small muted">معنى الكلمة دي إيه؟</div>' +
+      '<div style="font-family:var(--serif);font-size:26px;direction:ltr;margin:8px 0">' + esc(q.fr) + '</div>' +
+      spk(q.a, q.fr) + '</div>' +
+      q.opts.map(function (o, k) {
+        let cls = 'btn ghost';
+        if (st.pick !== null) { if (o === q.ar) cls = 'btn'; }
+        return '<button class="' + cls + '" style="display:block;width:100%;text-align:right;margin-bottom:6px" data-qo="' + k + '">' + esc(o) + '</button>';
+      }).join('') +
+      (st.pick !== null ? '<button class="btn rouge" id="qNext" style="width:100%">' + (st.i + 1 === st.qs.length ? 'النتيجة' : 'التالي') + '</button>' : '');
+    Array.prototype.forEach.call(document.querySelectorAll('[data-qo]'), function (b) {
+      b.onclick = function () {
+        if (st.pick !== null) return;
+        const ok = q.opts[+b.dataset.qo] === q.ar;
+        st.pick = +b.dataset.qo;
+        if (ok) st.score++; else st.wrong.push(q);
+        quiz(L.id, v);
+      };
+    });
+    const nx = document.getElementById('qNext');
+    if (nx) nx.onclick = function () { st.i++; st.pick = null; if (st.i >= st.qs.length) st.done = true; quiz(L.id, v); };
+  }
+
   /* ---------- weekly activity ---------- */
   function week(arg, v) {
     const days = [];
@@ -762,43 +875,124 @@
   }
 
   /* ---------- level certificate ---------- */
-  function cert(arg, v) {
-    const lv = D.levels.find(function (l) { return l.id === arg; }) || D.levels[0];
+  function levelQuizAvg(levelId) {
+    const lv = D.levels.find(function (l) { return l.id === levelId; }) || {};
+    const ids = (lv.lessons || []).map(function (l) { return l.id; });
+    const vals = ids.map(function (id) { return (S.quiz || {})[id]; }).filter(function (v) { return typeof v === 'number'; });
+    if (!vals.length) return null;
+    return Math.round(vals.reduce(function (a, b) { return a + b; }, 0) / vals.length);
+  }
+  function certData(lv) {
     const ls = lv.lessons || [];
     const dn = ls.filter(function (x) { return S.done[x.id]; }).length;
-    const pct = Math.round(100 * dn / Math.max(1, ls.length));
-    if (dn < ls.length) {
-      v.innerHTML = '<h1>شهادة ' + lv.id + '</h1><div class="card">' +
-        '<p>لسه فاضل ' + (ls.length - dn) + ' درس في ' + lv.id + ' (' + esc(lv.name_ar) + ').</p>' +
-        '<div class="progress" style="margin:8px 0"><i style="width:' + pct + '%"></i></div>' +
-        '<div class="small muted">' + dn + ' من ' + ls.length + ' درس</div>' +
+    const name = (S.name || 'محمد ماجد').trim();
+    const d = new Date();
+    return {
+      level: lv.id, levelName: lv.name_ar, cefr: lv.cefr || '',
+      name: name, lessons: ls.length, done: dn,
+      pct: Math.round(100 * dn / Math.max(1, ls.length)),
+      quiz: levelQuizAvg(lv.id),
+      date: d.toLocaleDateString('ar-EG', { year: 'numeric', month: 'long', day: 'numeric' }),
+      iso: d.toISOString().slice(0, 10)
+    };
+  }
+  function drawCert(cd) {
+    const W = 1240, H = 1754, c = document.createElement('canvas');
+    c.width = W; c.height = H;
+    const x = c.getContext('2d');
+    x.fillStyle = '#FAF6EF'; x.fillRect(0, 0, W, H);
+    x.strokeStyle = '#16233f'; x.lineWidth = 6; x.strokeRect(56, 56, W - 112, H - 112);
+    x.lineWidth = 2; x.strokeRect(76, 76, W - 152, H - 152);
+    // MM monogram
+    const mx = W / 2 - 60, my = 170, ms = 120;
+    x.strokeStyle = '#16233f'; x.lineWidth = 3;
+    x.beginPath();
+    if (x.roundRect) { x.roundRect(mx, my, ms, ms, 26); } else { x.rect(mx, my, ms, ms); }
+    x.stroke();
+    x.fillStyle = '#16233f'; x.font = '52px Georgia, serif'; x.textAlign = 'center';
+    x.fillText('MM', W / 2, my + 78);
+    x.font = '26px sans-serif'; x.fillStyle = '#3c4a68';
+    x.fillText('Bonjour · Cours de français', W / 2, my + 170);
+    x.fillStyle = '#16233f'; x.font = 'bold 62px sans-serif';
+    x.fillText('شهادة إتمام', W / 2, my + 290);
+    x.font = '30px sans-serif'; x.fillStyle = '#3c4a68';
+    x.fillText('تشهد بأن', W / 2, my + 360);
+    x.fillStyle = '#16233f'; x.font = 'bold 58px sans-serif';
+    x.fillText(cd.name, W / 2, my + 450);
+    x.fillStyle = '#3c4a68'; x.font = '32px sans-serif';
+    x.fillText('أتمّ مستوى ' + cd.level + ' — ' + cd.levelName + (cd.cefr ? ' (' + cd.cefr + ')' : ''), W / 2, my + 520);
+    x.font = '28px sans-serif';
+    x.fillText(cd.lessons + ' درس مكتملة · نسبة الإنجاز ' + cd.pct + '%', W / 2, my + 580);
+    if (cd.quiz !== null) x.fillText('متوسط اختبارات الدروس ' + cd.quiz + '%', W / 2, my + 630);
+    x.font = '28px sans-serif'; x.fillStyle = '#3c4a68';
+    x.fillText('تاريخ الإتمام: ' + cd.date, W / 2, my + 720);
+    x.strokeStyle = 'rgba(22,35,63,.25)'; x.lineWidth = 2;
+    x.beginPath(); x.moveTo(W / 2 - 200, H - 400); x.lineTo(W / 2 + 200, H - 400); x.stroke();
+    x.fillStyle = '#16233f'; x.font = 'bold 34px sans-serif';
+    x.fillText('محمد ماجد، مالك ومطوّر', W / 2, H - 350);
+    x.fillStyle = '#8a90a0'; x.font = '22px sans-serif';
+    x.fillText('ENG/ MOHAMED MAGED · OWNER & DEVELOPER', W / 2, H - 312);
+    x.font = '24px Georgia, serif'; x.fillStyle = '#c0503f';
+    x.fillText('Bonjour', W / 2, H - 240);
+    return c;
+  }
+  function cert(arg, v) {
+    const lv = D.levels.find(function (l) { return l.id === arg; }) || D.levels[0];
+    const cd = certData(lv);
+    if (cd.done < cd.lessons || cd.lessons === 0) {
+      v.innerHTML = '<h1>شهادة <span dir="ltr">' + lv.id + '</span></h1><div class="card">' +
+        '<p>الشهادة بتتفتح لما تخلّص كل دروس ' + lv.id + ' (' + esc(lv.name_ar) + ').</p>' +
+        '<div class="progress" style="margin:8px 0"><i style="width:' + cd.pct + '%"></i></div>' +
+        '<div class="small muted">' + cd.done + ' من ' + cd.lessons + ' درس</div>' +
         '<a class="btn ghost" href="#/level/' + lv.id + '" style="display:block;margin-top:12px;text-align:center">كمّل المستوى</a></div>';
       return;
     }
-    const name = S.name || 'محمد ماجد';
-    const date = new Date().toLocaleDateString('ar-EG', { year: 'numeric', month: 'long', day: 'numeric' });
-    v.innerHTML = '<h1>شهادة ' + lv.id + '</h1>' +
-      '<div class="card" style="text-align:center;padding:26px 18px;border:2px solid var(--ink)">' +
+    v.innerHTML = '<h1>شهادة <span dir="ltr">' + lv.id + '</span></h1>' +
+      '<div id="certSheet" class="card" style="text-align:center;padding:26px 18px;border:2px solid var(--ink)">' +
+      '<div class="mm aboutmm" style="margin-bottom:4px"><svg viewBox="0 0 64 64" style="width:44px;height:44px"><rect x="1.6" y="1.6" width="60.8" height="60.8" rx="14" fill="none" stroke="currentColor" stroke-width="2"/><text x="32" y="42" text-anchor="middle" font-family="Georgia,serif" font-size="25" letter-spacing="1.5" fill="currentColor">MM</text></svg></div>' +
       '<div class="small muted">Bonjour · Cours de français</div>' +
       '<div style="font-family:var(--serif);font-size:22px;margin:10px 0 4px">شهادة إتمام</div>' +
-      '<div style="font-size:19px;font-weight:700;margin-top:10px">' + esc(name) + '</div>' +
-      '<div class="small muted" style="margin-top:6px">أتمّ مستوى ' + lv.id + ' — ' + esc(lv.name_ar) + ' (' + esc(lv.cefr || '') + ')</div>' +
-      '<div class="small muted" style="margin-top:2px">' + ls.length + ' درس مكتملة</div>' +
-      '<div class="small muted" style="margin-top:10px">' + esc(date) + '</div>' +
-      '<div style="font-family:var(--serif);font-size:26px;margin-top:14px">Bonjour</div>' +
+      '<div class="small muted">تشهد بأن</div>' +
+      '<div style="font-size:21px;font-weight:700;margin-top:6px">' + esc(cd.name) + '</div>' +
+      '<div class="small muted" style="margin-top:6px">أتمّ مستوى ' + lv.id + ' — ' + esc(cd.levelName) + (cd.cefr ? ' (' + esc(cd.cefr) + ')' : '') + '</div>' +
+      '<div class="small muted" style="margin-top:2px">' + cd.lessons + ' درس مكتملة · نسبة الإنجاز ' + cd.pct + '%</div>' +
+      (cd.quiz !== null ? '<div class="small muted">متوسط اختبارات الدروس ' + cd.quiz + '%</div>' : '') +
+      '<div class="small muted" style="margin-top:10px">تاريخ الإتمام: ' + esc(cd.date) + '</div>' +
+      '<div style="margin-top:16px;border-top:1px solid var(--line);padding-top:10px">' +
+      '<div style="font-weight:700;font-size:14px">محمد ماجد، مالك ومطوّر</div>' +
+      '<div class="ownline">ENG/ MOHAMED MAGED · OWNER &amp; DEVELOPER</div></div>' +
+      '<div style="font-family:var(--serif);font-size:22px;margin-top:10px">Bonjour</div>' +
       '</div>' +
-      '<input class="txt" id="certName" placeholder="اسمك على الشهادة" value="' + esc(name) + '" style="margin-bottom:8px">' +
+      '<input class="txt" id="certName" placeholder="اسمك على الشهادة" value="' + esc(cd.name) + '" style="margin:10px 0 8px">' +
+      '<div class="row" style="gap:8px;margin-bottom:8px">' +
+      '<button class="btn rouge" id="certImg" style="flex:1">حفظ كصورة</button>' +
+      '<button class="btn ghost" id="certPdf" style="flex:1">حفظ PDF</button></div>' +
       '<div class="row" style="gap:8px">' +
-      '<button class="btn rouge" id="certSave" style="flex:1">احفظ الاسم</button>' +
+      '<button class="btn ghost" id="certSave" style="flex:1">احفظ الاسم</button>' +
       '<button class="btn ghost" id="certShare" style="flex:1">شارك</button></div>' +
       '<div class="small muted" style="margin-top:10px">الشهادة دي جوه التطبيق وبتتولد من تقدمك الحقيقي. مش شهادة رسمية — الشهادات الرسمية من DELF/DALF.</div>';
     document.getElementById('certSave').onclick = function () {
       S.name = (document.getElementById('certName').value || '').trim().slice(0, 40); save(); toast('اتحفظ'); cert(lv.id, v);
     };
+    document.getElementById('certImg').onclick = function () {
+      try {
+        const c = drawCert(certData(lv));
+        const a = document.createElement('a');
+        a.href = c.toDataURL('image/png');
+        a.download = 'Bonjour-' + lv.id + '-certificate.png';
+        document.body.appendChild(a); a.click(); a.remove();
+        toast('اتحفظت كصورة');
+      } catch (e) { toast('الصورة مش متاحة هنا'); }
+    };
+    document.getElementById('certPdf').onclick = function () {
+      document.body.classList.add('print-cert');
+      setTimeout(function () { window.print(); setTimeout(function () { document.body.classList.remove('print-cert'); }, 800); }, 120);
+    };
     document.getElementById('certShare').onclick = function () {
-      const txt = 'خلصت مستوى ' + lv.id + ' (' + lv.name_ar + ') في كورس بونجور للفرنساوي 🇫🇷\n' + location.origin + location.pathname;
+      const txt = 'خلصت مستوى ' + lv.id + ' (' + lv.levelName + ') في كورس بونجور للفرنساوي\n' + location.origin + location.pathname;
       if (navigator.share) navigator.share({ text: txt }).catch(function () {});
-      else { navigator.clipboard.writeText(txt).then(function () { toast('اتنسخ'); }).catch(function () { toast(txt); }); }
+      else if (navigator.clipboard) navigator.clipboard.writeText(txt).then(function () { toast('اتنسخ'); }).catch(function () { toast(txt); });
+      else toast(txt);
     };
   }
 
@@ -1117,6 +1311,14 @@
         <div class="small muted" style="margin-top:6px">كل درس = ٥ بطاقات. الهدف اليومي هو اللي بيحافظ على السلسلة.</div>
       </div>
       <div class="card">
+        <div class="row between"><span>دروس متاحة أوفلاين</span><span class="small muted">${Object.keys(S.offline || {}).length}</span></div>
+        ${Object.keys(S.offline || {}).length ? Object.keys(S.offline).map(function (id) {
+          const L2 = lessonById(id); if (!L2) return '';
+          return '<div class="row between" style="margin-top:8px"><span class="small">' + esc(L2.title_ar) + ' · ' + L2.level.id + '</span>' +
+            '<button class="btn sm ghost" data-rmoff="' + id + '">امسح</button></div>';
+        }).join('') : '<div class="small muted" style="margin-top:6px">افتح أي درس واضغط «نزّل الدرس للأوفلاين» عشان يشتغل من غير نت.</div>'}
+      </div>
+      <div class="card">
         <div class="row between"><span>الوضع الليلي</span>
           <button class="btn sm ${S.dark ? 'rouge' : 'ghost'}" id="dark">${S.dark ? 'مفعّل' : 'مقفول'}</button></div>
         <div class="row between" style="margin-top:10px"><span>تصفير التقدّم</span>
@@ -1125,12 +1327,15 @@
       <div class="card">
         <h3>عن التطبيق</h3>
         <p class="small muted">بونجور — كورس الفرنساوي من الصفر للاحتراف (A1 → C2). ${total} درس، صوت لكل كلمة، وتمارين تصحح لوحدها.</p>
-        <p class="small muted">محمد ماجد — مالك ومصمّم.</p>
+        <p class="small muted">محمد ماجد، مالك ومطوّر.</p>
         <svg class="mm aboutmm" viewBox="0 0 64 64" aria-hidden="true"><rect x="1.6" y="1.6" width="60.8" height="60.8" rx="14" fill="none" stroke="currentColor" stroke-width="2"/><text x="32" y="42" text-anchor="middle" font-family="Georgia,serif" font-size="25" letter-spacing="1.5" fill="currentColor">MM</text></svg>
-        <p class="ownline">ENG/ MOHAMED MAGED · OWNER &amp; DESIGNER</p>
+        <p class="ownline">ENG/ MOHAMED MAGED · OWNER &amp; DEVELOPER</p>
         <p class="small muted">الإصدار ${D.app.version} · ${esc(D.app.date)}</p>
         <a class="btn ghost sm" href="${D.app.apk}" style="margin-top:8px">تحميل APK (أندرويد)</a>
       </div>`;
+    Array.prototype.forEach.call(document.querySelectorAll('[data-rmoff]'), (b) => {
+      b.onclick = () => { delete S.offline[b.dataset.rmoff]; save(); me(null, v); };
+    });
     Array.prototype.forEach.call(document.querySelectorAll('[data-goal]'), (b) => {
       b.onclick = () => { S.goal = +b.dataset.goal; save(); me(null, v); };
     });

@@ -149,3 +149,21 @@ body.dark #sitefoot{color:#6b7488}
 #sitefoot .mm{width:16px;height:16px;color:#8a90a0}
 body.dark #sitefoot .mm{color:#6b7488}
 .aboutmm{width:38px;height:38px;color:var(--ink);margin:0 auto 6px}
+
+.foot-txt{display:flex;flex-direction:column;align-items:flex-start;gap:1px}
+.foot-ar{font-family:var(--ar);font-size:11px;letter-spacing:0;color:#8a90a0;direction:rtl}
+.foot-en{font-size:10px;letter-spacing:1.4px;direction:ltr}
+body.dark .foot-ar,body.dark .foot-en{color:#6b7488}
+
+@media print{
+  body.print-cert #topbar, body.print-cert #tabbar, body.print-cert #sitefoot,
+  body.print-cert #splash, body.print-cert .btn, body.print-cert input, body.print-cert h1,
+  body.print-cert .small.muted:last-of-type{display:none !important}
+  body.print-cert #app{padding:0}
+  body.print-cert #certSheet{border:2px solid #16233f;page-break-inside:avoid}
+}
+
+#brandmark{width:20px;height:20px;color:#8a90a0;opacity:.85;display:flex;align-items:center;margin-inline-start:8px}
+#brandmark svg{width:20px;height:20px}
+body.dark #brandmark{color:#6b7488}
+.splash-name{margin-top:18px;font-size:12px;letter-spacing:0;color:var(--ink2)}

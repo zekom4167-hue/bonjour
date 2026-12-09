@@ -167,3 +167,8 @@ body.dark .foot-ar,body.dark .foot-en{color:#6b7488}
 #brandmark svg{width:20px;height:20px}
 body.dark #brandmark{color:#6b7488}
 .splash-name{margin-top:18px;font-size:12px;letter-spacing:0;color:var(--ink2)}
+
+/* v1.16 additions */
+.note{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--paper);color:var(--ink);font-family:var(--ar);font-size:14px;line-height:1.8;resize:vertical}
+details summary{cursor:pointer;padding:4px 0}
+@media print{#app{zoom:1 !important}}

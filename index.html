@@ -13,7 +13,7 @@
   <header id="topbar">
     <button id="backBtn" class="icon-btn hidden" aria-label="رجوع">‹</button>
     <a href="#/home" id="brand"><span class="brand-fr">Bonjour</span><span class="brand-ar">بونجور</span></a>
-    <span id="brandmark" title="محمد ماجد، مالك ومطوّر"><svg viewBox="0 0 64 64" aria-hidden="true"><rect x="1.6" y="1.6" width="60.8" height="60.8" rx="14" fill="none" stroke="currentColor" stroke-width="2"/><text x="32" y="42" text-anchor="middle" font-family="Georgia,serif" font-size="25" letter-spacing="1.5" fill="currentColor">MM</text></svg></span>
+    <span id="brandmark" role="img" aria-label="محمد ماجد، مالك ومطوّر" title="محمد ماجد، مالك ومطوّر"><svg viewBox="0 0 64 64" aria-hidden="true"><rect x="1.6" y="1.6" width="60.8" height="60.8" rx="14" fill="none" stroke="currentColor" stroke-width="2"/><text x="32" y="42" text-anchor="middle" font-family="Georgia,serif" font-size="25" letter-spacing="1.5" fill="currentColor">MM</text></svg></span>
     <button id="searchBtn" class="icon-btn" aria-label="بحث">⌕</button>
     <div id="topRight"></div>
   </header>
@@ -39,7 +39,7 @@
     <div class="splash-own">ENG/ MOHAMED MAGED · OWNER &amp; DEVELOPER</div>
   </div>
 </div>
-<div id="toast" class="hidden"></div>
+<div id="toast" class="hidden" role="status" aria-live="polite"></div>
 <audio id="player" preload="none"></audio>
 <script src="data.js"></script>
 <script src="app.js"></script>

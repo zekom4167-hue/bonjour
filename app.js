@@ -64,6 +64,7 @@
   }
   const goalLeft = () => Math.max(0, (S.goal || 20) - (today().cards + today().lessons * 5));
   function logAct(kind, n) {
+    bumpStreak();
     S.log = S.log || {};
     const k = todayStr2();
     const e = S.log[k] || { c: 0, l: 0 };
@@ -87,13 +88,14 @@
     const page = _p[0];
     const arg = _p.slice(1).join('/');
     const nav = { home: 'home', dict: 'dict', grammar: 'grammar', exams: 'exams', me: 'me' }[page];
-    $$('#tabbar a').forEach(a => a.classList.toggle('on', a.dataset.tab === (nav || '')));
+    $$('#tabbar a').forEach(a => { const on = a.dataset.tab === (nav || ''); a.classList.toggle('on', on); a.setAttribute('aria-current', on ? 'page' : 'false'); });
     $('#backBtn').classList.toggle('hidden', !!nav || page === '');
     $('#topRight').innerHTML = '';
     const view = $('#view');
     view.innerHTML = '';
     const pages = { home, level, lesson, dict, grammar, exams, pron, me, test, review, stories, story, mock, stats, listen, write, mistakes, sentences, cert, plan, week, quiz, search, mywords };
     try{ (pages[page] || home)(arg, view); }catch(err){ console.error(err); view.innerHTML='<div class="card"><h3>حصلت مشكلة في الصفحة</h3><p class="small muted">جرّب ترجع للرئيسية.</p><a class="btn" href="#/home">الرئيسية</a></div>'; }
+    $$('.fr', view).forEach(function (e) { e.setAttribute('lang', 'fr'); });
     window.scrollTo(0, 0);
   }
   window.addEventListener('hashchange', route);
@@ -407,6 +409,10 @@
     const pct = Math.round(100 * ok / exs.length);
     const prev = S.done[L.id] || 0;
     S.done[L.id] = Math.max(prev, pct / 100);
+    S.certDate = S.certDate || {};
+    const _lvDone = (levelById(L.levelId) || {}).lessons || [];
+    if (_lvDone.length && _lvDone.every(function (x) { return S.done[x.id]; }) && !S.certDate[L.levelId]) S.certDate[L.levelId] = todayStr();
+    if (allLessons().every(function (x) { return S.done[x.id]; }) && !S.certDate.all) S.certDate.all = todayStr();
     S.xp += ok * 5; bumpStreak(); today().lessons++; logAct('l'); S.last = L.id; save();
     const nextL = allLessons().find(x => x.id !== L.id && !S.done[x.id]);
     el.innerHTML = `<div class="card" style="text-align:center">
@@ -767,15 +773,22 @@
     const urls = lessonAudioUrls(L).concat(['data.js', 'app.js', 'style.css', 'index.html']);
     btn.textContent = 'بنزّل… ٠/' + urls.length;
     caches.open('bonjour-media').then(function (c) {
-      let done = 0;
+      let done = 0, bad = 0;
       const step = function (u) {
-        return c.add(u).catch(function () {}).then(function () {
+        const guard = new Promise(function (res) { setTimeout(function () { res('slow'); }, 20000); });
+        const job = fetch(u, { cache: 'reload' }).then(function (res) {
+          if (!res || !res.ok) throw new Error('bad');
+          return c.put(u, res);
+        }).then(function () { return 'ok'; }).catch(function () { return 'bad'; });
+        return Promise.race([job, guard]).then(function (r) {
+          if (r !== 'ok') bad++;
           done++;
           if (done % 5 === 0 || done === urls.length) btn.textContent = 'بنزّل… ' + done + '/' + urls.length;
         });
       };
-      return urls.reduce(function (p, u) { return p.then(function () { return step(u); }); }, Promise.resolve());
-    }).then(function () {
+      return urls.reduce(function (p, u) { return p.then(function () { return step(u); }); }, Promise.resolve()).then(function () { return bad; });
+    }).then(function (badCount) {
+      if (badCount > 0) { btn.textContent = '⤓ جرّب تاني'; toast('نزل ' + (urls.length - badCount) + ' من ' + urls.length + ' ملف — جرّب تاني'); return; }
       S.offline = S.offline || {};
       S.offline[L.id] = lessonAudioUrls(L).length;
       save();
@@ -791,7 +804,9 @@
     if (!L) { home(null, v); return; }
     const all = allLessons().flatMap(function (l) { return l.vocab || []; });
     if (!quizState || quizState.lesson !== L.id) {
-      const pool = (L.vocab || []).slice(0, 5).map(function (w) {
+      const src = (L.vocab || []).slice();
+      for (let si = src.length - 1; si > 0; si--) { const sj = Math.floor(Math.random() * (si + 1)); const tmp = src[si]; src[si] = src[sj]; src[sj] = tmp; }
+      const pool = src.slice(0, 5).map(function (w) {
         const opts = [w.ar];
         let guard = 0;
         while (opts.length < 4 && guard++ < 200) {
@@ -807,7 +822,7 @@
     if (!st.qs.length) { v.innerHTML = '<div class="card">الدرس ده مفيهوش كلمات كفاية للاختبار.</div>'; return; }
     if (st.done) {
       const pct = Math.round(100 * st.score / st.qs.length);
-      S.quiz = S.quiz || {}; S.quiz[L.id] = Math.max(S.quiz[L.id] || 0, pct); save();
+      S.quiz = S.quiz || {}; S.quiz[L.id] = Math.max(S.quiz[L.id] || 0, pct); logAct('c', st.score); save();
       v.innerHTML = '<div class="card" style="text-align:center">' +
         '<div class="score-ring" style="--p:' + pct + '%"><span>' + st.score + '/' + st.qs.length + '</span></div>' +
         '<h2>نتيجة اختبار الدرس</h2><p class="small muted">' + esc(L.title_ar) + ' · ' + pct + '%</p></div>' +
@@ -919,6 +934,10 @@
     if (!vals.length) return null;
     return Math.round(vals.reduce(function (a, b) { return a + b; }, 0) / vals.length);
   }
+  function fmtDate(iso) {
+    const d = iso ? new Date(iso + 'T12:00:00') : new Date();
+    return d.toLocaleDateString('ar-EG', { year: 'numeric', month: 'long', day: 'numeric' });
+  }
   function certData(lv) {
     const ls = lv.lessons || [];
     const dn = ls.filter(function (x) { return S.done[x.id]; }).length;
@@ -929,7 +948,7 @@
       name: name, lessons: ls.length, done: dn,
       pct: Math.round(100 * dn / Math.max(1, ls.length)),
       quiz: levelQuizAvg(lv.id),
-      date: d.toLocaleDateString('ar-EG', { year: 'numeric', month: 'long', day: 'numeric' }),
+      date: fmtDate(S.certDate && S.certDate[lv.id]),
       iso: d.toISOString().slice(0, 10)
     };
   }
@@ -980,7 +999,7 @@
     const qs = Object.keys(S.quiz || {}).map(function (k) { return S.quiz[k]; });
     const cd = { course: true, name: (S.name || 'محمد ماجد').trim(), lessons: all.length, done: dn, pct: pct,
       quiz: qs.length ? Math.round(qs.reduce(function (a, b) { return a + b; }, 0) / qs.length) : null,
-      date: new Date().toLocaleDateString('ar-EG', { year: 'numeric', month: 'long', day: 'numeric' }) };
+      date: fmtDate(S.certDate && S.certDate.all) };
     if (dn < all.length) {
       v.innerHTML = '<h1>شهادة الكورس الكامل</h1><div class="card">' +
         '<p>الشهادة دي بتتفتح لما تخلّص الست مستويات كلها (' + all.length + ' درس).</p>' +
@@ -1208,7 +1227,7 @@
     const st = writeState;
     if (st.i >= st.total) {
       const pct = Math.round(100 * st.score / st.total);
-      S.bestWrite = Math.max(S.bestWrite || 0, st.score); save();
+      S.bestWrite = Math.max(S.bestWrite || 0, st.score); logAct('c', st.score); save();
       v.innerHTML = '<div class="card" style="text-align:center">' +
         '<div class="score-ring" style="--p:' + pct + '%"><span>' + st.score + '/' + st.total + '</span></div>' +
         '<h2>خلصت تمرين الكتابة</h2><p class="small muted">أحسن نتيجة: ' + S.bestWrite + ' من ' + st.total + '</p>' +
@@ -1574,15 +1593,22 @@
     ['data.js', 'app.js', 'style.css', 'index.html'].forEach(function (u) { if (urls.indexOf(u) < 0) urls.push(u); });
     btn.textContent = 'بنزّل… 0/' + urls.length;
     caches.open('bonjour-media').then(function (c) {
-      let done = 0;
+      let done = 0, bad = 0;
       const step = function (u) {
-        return c.add(u).catch(function () {}).then(function () {
+        const guard = new Promise(function (res) { setTimeout(function () { res('slow'); }, 20000); });
+        const job = fetch(u, { cache: 'reload' }).then(function (res) {
+          if (!res || !res.ok) throw new Error('bad');
+          return c.put(u, res);
+        }).then(function () { return 'ok'; }).catch(function () { return 'bad'; });
+        return Promise.race([job, guard]).then(function (r) {
+          if (r !== 'ok') bad++;
           done++;
           if (done % 5 === 0 || done === urls.length) btn.textContent = 'بنزّل… ' + done + '/' + urls.length;
         });
       };
-      return urls.reduce(function (p, u) { return p.then(function () { return step(u); }); }, Promise.resolve());
-    }).then(function () {
+      return urls.reduce(function (p, u) { return p.then(function () { return step(u); }); }, Promise.resolve()).then(function () { return bad; });
+    }).then(function (badCount) {
+      if (badCount > 0) { btn.textContent = '⤓ جرّب تاني'; toast('نزل ' + (urls.length - badCount) + ' من ' + urls.length + ' ملف — جرّب تاني'); return; }
       S.offline = S.offline || {};
       lessons.forEach(function (x) { S.offline[x.id] = lessonAudioUrls(x).length; });
       save();
@@ -1609,7 +1635,7 @@
     let j = null;
     try { j = JSON.parse(String(text || '')); } catch (e) { toast('الملف مش مقروء'); return; }
     const st = j && j.state ? j.state : j;
-    if (!st || typeof st !== 'object' || !('done' in st)) { toast('الملف مش نسخة احتياطية لبونجور'); return; }
+    if (!st || typeof st !== 'object' || !st.done || typeof st.done !== 'object' || Array.isArray(st.done)) { toast('الملف مش نسخة احتياطية لبونجور'); return; }
     if (!confirm('هيتم استبدال التقدم الحالي بالنسخة دي. تمام؟')) return;
     S = Object.assign(blank(), st);
     save();

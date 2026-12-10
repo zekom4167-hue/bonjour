@@ -172,3 +172,7 @@ body.dark #brandmark{color:#6b7488}
 .note{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--paper);color:var(--ink);font-family:var(--ar);font-size:14px;line-height:1.8;resize:vertical}
 details summary{cursor:pointer;padding:4px 0}
 @media print{#app{zoom:1 !important}}
+
+/* v1.17 accessibility */
+:focus-visible{outline:2px solid var(--rouge);outline-offset:2px;border-radius:6px}
+#tabbar a:focus-visible{outline-offset:-2px}
